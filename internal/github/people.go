@@ -14,7 +14,7 @@ func OnTeam(association string) bool {
 }
 
 // Many bots use ordinary accounts, so their names are the only clue.
-var botName = regexp.MustCompile(`(?i)bot\b|robot|codecov|coderabbit|copilot|commenter|cla-?assistant|-ci\b|dependabot|renovate|gemini|sonar`)
+var botName = regexp.MustCompile(`(?i)bot\b|robot|codecov|coderabbit|copilot|commenter|cla-?assistant|-ci\b|dependabot|renovate|gemini|sonar|coveralls|-testing$|-agent$`)
 
 // IsBot also returns true for deleted accounts, which we know nothing about.
 func IsBot(user *User) bool {
