@@ -94,7 +94,7 @@ func TestReplay(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			got := Replay(test.comments)
+			got := Replay(test.comments, nil)
 			if day(got.GivenAt) != test.given || day(got.UnclearAt) != test.unclear || day(got.AskedAt) != test.asked {
 				t.Errorf("got given %d, unclear %d, asked %d; want %d, %d, %d",
 					day(got.GivenAt), day(got.UnclearAt), day(got.AskedAt),

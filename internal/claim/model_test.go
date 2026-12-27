@@ -18,7 +18,7 @@ func TestModelRead(t *testing.T) {
 	}{
 		{"a label", `{"label":"asks"}`, 200, "asks", ""},
 		{"cut off", `{"lab`, 200, "", "unreadable"},
-		{"not on the list", `{"label":"maybe"}`, 200, "", "unknown label"},
+		{"not on the list", `{"label":"maybe"}`, 200, "", "unreadable"},
 		{"model missing", "", 404, "", "404"},
 	}
 	for _, test := range tests {

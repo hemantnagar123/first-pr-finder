@@ -5,6 +5,10 @@ import (
 	"strings"
 )
 
+// rulesVersion must go up whenever the rules or the replay change, so that every
+// issue is read again.
+const rulesVersion = "2"
+
 // What a comment says about who works on the issue.
 type meaning int
 

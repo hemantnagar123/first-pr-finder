@@ -5,6 +5,8 @@ Finds open-source issues that are really free to work on, in projects that reply
 - **Collector:** reads beginner issues, labels and comments from Go projects through GitHub's GraphQL API.
 - **Project ratings:** measures how quickly a project replies to pull requests from outsiders, and how many it merges.
 - **Free, Maybe taken or Taken:** replays the comments of an issue from oldest to newest and tracks who asked for it and who was given it.
+- **Unclear comments:** word rules read most comments. `gemma4:e4b`, a small open model, reads the recent ones the rules do not understand.
+- **Schedule:** GitHub Actions refreshes the data every 6 hours.
 
 Built with Go and Postgres.
 

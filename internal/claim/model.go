@@ -3,12 +3,25 @@ package claim
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
+	"time"
+
+	"github.com/hemantnagar123/first-pr-finder/internal/github"
 )
+
+// ErrUnreadable means the model answered, but not with one of our labels.
+var ErrUnreadable = errors.New("unreadable answer")
+
+// maxAge is how old a comment may be for the model to read it. Older claims
+// have run out anyway.
+const maxAge = 30 * 24 * time.Hour
 
 // Model asks a language model, served by Ollama, what a comment means. It is
 // slow, so it is meant only for comments where the word rules find nothing.
@@ -32,6 +45,46 @@ A long technical comment is still asks if the writer says they will make the cha
 var labels = map[string]meaning{
 	"asks": asks, "nothing": nothing, "gives": gives,
 	"gives_up": givesUp, "invites": invites, "reopens": reopens,
+}
+
+// Reader names the rules and the model that read the comments. Pass nil if only
+// the word rules do.
+func Reader(m *Model) string {
+	if m == nil {
+		return "rules " + rulesVersion
+	}
+	return "rules " + rulesVersion + ", " + m.Name + " " + fingerprint(instructions)
+}
+
+// NeedsModel says whether the word rules find nothing in a comment that is new
+// enough to matter.
+func NeedsModel(comment github.Comment, now time.Time) bool {
+	if github.IsBot(comment.Author) || now.Sub(comment.CreatedAt) > maxAge {
+		return false
+	}
+	text := clean(comment.Body)
+	return text != "" && read(text, github.OnTeam(comment.AuthorAssociation)) == nothing
+}
+
+// Hash is a fingerprint of everything the answer depends on. If the comment is
+// edited, or the model or its instructions change, the hash changes too.
+func (m Model) Hash(body string, maintainer bool) string {
+	return fingerprint(m.Name, instructions, question(body, maintainer))
+}
+
+func fingerprint(parts ...string) string {
+	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
+	return hex.EncodeToString(sum[:8])
+}
+
+// fromModel turns a label into a meaning. Only a maintainer can give an issue
+// away, whatever the model says.
+func fromModel(label string, maintainer bool) meaning {
+	says := labels[label]
+	if !maintainer && (says == gives || says == invites || says == reopens) {
+		return nothing
+	}
+	return says
 }
 
 // Read returns the label the model picks for a comment, such as "asks".
@@ -80,10 +133,10 @@ func (m Model) Read(ctx context.Context, body string, maintainer bool) (string, 
 	}
 	var answer struct{ Label string }
 	if err := json.Unmarshal([]byte(reply.Message.Content), &answer); err != nil {
-		return "", fmt.Errorf("%s gave an unreadable answer %q", m.Name, reply.Message.Content)
+		return "", fmt.Errorf("%w from %s: %q", ErrUnreadable, m.Name, reply.Message.Content)
 	}
 	if _, ok := labels[answer.Label]; !ok {
-		return "", fmt.Errorf("%s gave an unknown label %q", m.Name, answer.Label)
+		return "", fmt.Errorf("%w from %s: label %q", ErrUnreadable, m.Name, answer.Label)
 	}
 	return answer.Label, nil
 }

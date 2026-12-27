@@ -10,6 +10,7 @@ import (
 const IssuesPerCommentCall = 25
 
 type Comment struct {
+	ID                string
 	CreatedAt         time.Time
 	Author            *User // nil if the account was deleted
 	AuthorAssociation string
@@ -22,7 +23,7 @@ query($ids: [ID!]!) {
     ... on Issue {
       id
       comments(last: 50) {
-        nodes { createdAt authorAssociation body author { login type: __typename } }
+        nodes { id createdAt authorAssociation body author { login type: __typename } }
       }
     }
   }

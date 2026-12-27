@@ -19,6 +19,11 @@ func Load() error {
 	return nil
 }
 
+// Optional returns a setting, or "" if it is missing.
+func Optional(name string) string {
+	return os.Getenv(name)
+}
+
 // Require returns a setting, or an error if it is missing.
 func Require(name string) (string, error) {
 	value := os.Getenv(name)

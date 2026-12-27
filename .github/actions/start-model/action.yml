@@ -1,0 +1,40 @@
+name: Start the model
+description: Installs Ollama, starts it on http://127.0.0.1:11434 and downloads a model.
+
+inputs:
+  model:
+    description: Ollama model
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Install Ollama without its graphics card files
+      shell: bash
+      env:
+        VERSION: v0.40.26
+        SHA256: af4d3fd9162092b20626fcf1c28903d45fffe4b32a58a10343121467122a802d
+      run: |
+        cd "$RUNNER_TEMP"
+        curl -fsSL --retry 3 -o ollama.tar.zst "https://github.com/ollama/ollama/releases/download/$VERSION/ollama-linux-amd64.tar.zst"
+        echo "$SHA256  ollama.tar.zst" | sha256sum --check
+        mkdir -p "$HOME/ollama"
+        tar --zstd -xf ollama.tar.zst -C "$HOME/ollama" --exclude='*cuda*' --exclude='*vulkan*'
+        rm ollama.tar.zst
+        echo "$HOME/ollama/bin" >> "$GITHUB_PATH"
+
+    - name: Start Ollama
+      shell: bash
+      env:
+        OLLAMA_CONTEXT_LENGTH: 3072
+        OLLAMA_NUM_PARALLEL: 1
+      run: |
+        nohup ollama serve > "$RUNNER_TEMP/ollama.log" 2>&1 &
+        timeout 60 sh -c 'until curl -fs http://127.0.0.1:11434 > /dev/null; do sleep 1; done'
+
+    - name: Download the model
+      shell: bash
+      env:
+        MODEL: ${{ inputs.model }}
+      run: |
+        ollama pull "$MODEL" 2> "$RUNNER_TEMP/pull.log" || { tail -c 500 "$RUNNER_TEMP/pull.log"; exit 1; }

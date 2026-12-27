@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"slices"
@@ -22,6 +23,10 @@ const (
 	maxDaysQuiet  = 30  // days since the last push
 	reposPerGroup = 100 // for each language
 )
+
+// The model that reads what the word rules do not understand. Its instructions
+// were tested with this one.
+const modelName = "gemma4:e4b"
 
 var languages = []string{"Go"}
 
@@ -59,10 +64,15 @@ func run(ctx context.Context) error {
 	}
 	defer conn.Close(ctx)
 
-	return collect(ctx, conn, github.New(token))
+	// Without an address, only the word rules read the comments.
+	var model *claim.Model
+	if url := config.Optional("OLLAMA_URL"); url != "" {
+		model = &claim.Model{URL: url, Name: modelName}
+	}
+	return collect(ctx, conn, github.New(token), model)
 }
 
-func collect(ctx context.Context, conn *pgx.Conn, gh *github.Client) error {
+func collect(ctx context.Context, conn *pgx.Conn, gh *github.Client, model *claim.Model) error {
 	// Postgres keeps microseconds. Go's clock can be finer, so cut it down to
 	// make the saved time and this one compare as equal.
 	started := time.Now().Truncate(time.Microsecond)
@@ -108,17 +118,18 @@ func collect(ctx context.Context, conn *pgx.Conn, gh *github.Client) error {
 	fmt.Printf("recheck: asked about %d, now closed %d, gone %d\n", len(ids), closed, len(missing))
 
 	// Step 3: work out who is working on each issue.
-	return readComments(ctx, conn, gh)
+	return readComments(ctx, conn, gh, model)
 }
 
 // readComments saves as it goes, so if it stops, the next run carries on.
-func readComments(ctx context.Context, conn *pgx.Conn, gh *github.Client) error {
-	unread, err := db.UnreadIssues(ctx, conn)
+func readComments(ctx context.Context, conn *pgx.Conn, gh *github.Client, model *claim.Model) error {
+	reader := claim.Reader(model)
+	unread, err := db.UnreadIssues(ctx, conn, reader)
 	if err != nil {
 		return fmt.Errorf("find issues to read: %w", err)
 	}
 
-	done := 0
+	done, asked := 0, 0
 	for batch := range slices.Chunk(unread, github.IssuesPerCommentCall) {
 		var ids []string
 		for _, issue := range batch {
@@ -128,19 +139,77 @@ func readComments(ctx context.Context, conn *pgx.Conn, gh *github.Client) error 
 		if err != nil {
 			return err
 		}
+		answers, n, err := askModel(ctx, conn, model, comments)
+		asked += n
+		if err != nil {
+			return err
+		}
 		for _, issue := range batch {
 			thread, found := comments[issue.GitHubID]
 			if !found {
 				continue // deleted a moment ago; the next recheck will notice
 			}
-			if err := db.SaveClaims(ctx, conn, issue, claim.Replay(thread)); err != nil {
+			if err := db.SaveClaims(ctx, conn, issue, claim.Replay(thread, answers), reader); err != nil {
 				return fmt.Errorf("save claims of %s: %w", issue.GitHubID, err)
 			}
 			done++
 		}
 	}
-	fmt.Printf("comments: read %d of %d changed issues\n", done, len(unread))
+	fmt.Printf("comments: read %d of %d issues, asked the model about %d comments\n", done, len(unread), asked)
 	return nil
+}
+
+// askModel returns the model's labels by comment ID, for the comments that need
+// it, and how many it had to ask for. It saves each answer at once, so if it
+// stops, the next run carries on.
+func askModel(ctx context.Context, conn *pgx.Conn, model *claim.Model, threads map[string][]github.Comment) (map[string]string, int, error) {
+	if model == nil {
+		return nil, 0, nil
+	}
+	now := time.Now()
+	var need []github.Comment
+	hashes := map[string]string{}
+	for _, thread := range threads {
+		for _, comment := range thread {
+			if claim.NeedsModel(comment, now) {
+				need = append(need, comment)
+				hashes[comment.ID] = model.Hash(comment.Body, github.OnTeam(comment.AuthorAssociation))
+			}
+		}
+	}
+	answers, err := db.Answers(ctx, conn, hashes)
+	if err != nil {
+		return nil, 0, fmt.Errorf("get saved answers: %w", err)
+	}
+
+	asked := 0
+	for _, comment := range need {
+		if _, saved := answers[comment.ID]; saved {
+			continue
+		}
+		asked++
+		label, err := readOne(ctx, model, comment)
+		if errors.Is(err, claim.ErrUnreadable) {
+			// One odd answer must not stop everything, so the word rules decide.
+			fmt.Printf("comment %s: %v\n", comment.ID, err)
+			continue
+		}
+		if err != nil {
+			return nil, asked, err
+		}
+		if err := db.SaveAnswer(ctx, conn, comment.ID, label, hashes[comment.ID]); err != nil {
+			return nil, asked, fmt.Errorf("save answer for %s: %w", comment.ID, err)
+		}
+		answers[comment.ID] = label
+	}
+	return answers, asked, nil
+}
+
+// readOne allows five minutes, because the first question also loads the model.
+func readOne(ctx context.Context, model *claim.Model, comment github.Comment) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	return model.Read(ctx, comment.Body, github.OnTeam(comment.AuthorAssociation))
 }
 
 // projectSearch writes our rule in GitHub's search language.

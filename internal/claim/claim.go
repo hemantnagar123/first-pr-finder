@@ -34,8 +34,9 @@ type entry struct {
 const unknown = ""
 
 // Replay reads the comments, which must be ordered from oldest to newest, and
-// keeps a note of what each person has claimed.
-func Replay(comments []github.Comment) Claims {
+// keeps a note of what each person has claimed. The answers are the model's
+// labels by comment ID, and count only where the word rules find nothing.
+func Replay(comments []github.Comment, answers map[string]string) Claims {
 	note := map[string]entry{}
 	for _, comment := range comments {
 		if github.IsBot(comment.Author) {
@@ -45,7 +46,11 @@ func Replay(comments []github.Comment) Claims {
 		maintainer := github.OnTeam(comment.AuthorAssociation)
 		text := clean(comment.Body)
 
-		switch read(text, maintainer) {
+		says := read(text, maintainer)
+		if says == nothing {
+			says = fromModel(answers[comment.ID], maintainer)
+		}
+		switch says {
 		case asks:
 			// Someone who already has it is only confirming that they still do.
 			// A maintainer does not need permission.
