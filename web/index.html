@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Good first issues that are really free to work on, in projects that reply to newcomers.">
+<title>First PR Finder</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<div class="wrap">
+  <header><a class="home" href="/">First PR Finder</a></header>
+  <main>
+    <h1>Open-source issues nobody has taken yet</h1>
+    <form class="controls" id="filters" role="search">
+      <div class="field grow">
+        <label for="q">Search issues</label>
+        <input type="search" id="q" maxlength="100" autocomplete="off">
+      </div>
+      <div class="check">
+        <input type="checkbox" id="taken">
+        <label for="taken">Show taken</label>
+      </div>
+    </form>
+    <p class="message" id="message" role="status"></p>
+    <ul id="issues"></ul>
+    <button type="button" id="more" hidden>Show more</button>
+    <noscript><p>This page needs JavaScript to load the issues.</p></noscript>
+  </main>
+  <footer>
+    <p><span id="updated"></span> Someone may have taken an issue since then, so read its comments before you start.</p>
+  </footer>
+</div>
+</body>
+</html>

@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -10,7 +11,7 @@ import (
 
 // Filter says which issues to list. Empty fields mean no filter.
 type Filter struct {
-	Search   string // part of the title, project name or a label
+	Search   string // every word must be in the title, project name or a label
 	Language string
 	Taken    bool // also list taken issues, at the end
 	Page     int  // starts at 1
@@ -32,20 +33,22 @@ type ListedIssue struct {
 	Rating        string
 	ReplyHours    *float64 // nil if most pull requests got no reply
 	MergedPercent *int     // nil if there were none to look at
+
+	Total int // how many issues match, over all pages
 }
 
 const (
-	pageSize = 20
+	PageSize = 20
 
 	// perProject is how many issues a project may show before every other
 	// project has had its turn. After that comes the next round.
 	perProject = 2
 )
 
-// ListIssues returns one page of open issues and whether there are more. Free
-// ones come first. Within a round, good projects come before the others, and
+// ListIssues returns one page of open issues. Free ones come first. Within a round, good projects come before the others, and
 // the ones that reply fastest come before slower ones.
-func ListIssues(ctx context.Context, pool *pgxpool.Pool, filter Filter) ([]ListedIssue, bool, error) {
+func ListIssues(ctx context.Context, pool *pgxpool.Pool, filter Filter) ([]ListedIssue, error) {
+	words := strings.Fields(strings.ToLower(filter.Search))
 	rows, err := pool.Query(ctx, `
 		WITH listed AS (
 			SELECT i.*, s.status, s.reason,
@@ -62,15 +65,17 @@ func ListIssues(ctx context.Context, pool *pgxpool.Pool, filter Filter) ([]Liste
 			WHERE i.state = 'OPEN'
 			  AND (s.status IN ('free', 'maybe taken') OR ($1 AND s.status = 'taken'))
 			  AND ($2 = '' OR lower(r.language) = lower($2))
-			  AND ($3 = '' OR strpos(lower(i.title), lower($3)) > 0
-			               OR strpos(lower(r.full_name), lower($3)) > 0
-			               OR EXISTS (SELECT 1 FROM issue_labels l
-			                          WHERE l.issue_id = i.id AND strpos(l.name, lower($3)) > 0))
+			  AND NOT EXISTS (
+			      SELECT 1 FROM unnest($3::text[]) AS word
+			      WHERE strpos(lower(i.title || ' ' || r.full_name), word) = 0
+			        AND NOT EXISTS (SELECT 1 FROM issue_labels l
+			                        WHERE l.issue_id = i.id AND strpos(l.name, word) > 0))
 		)
 		SELECT title, url, number,
 		       ARRAY(SELECT name FROM issue_labels WHERE issue_id = listed.id ORDER BY name),
 		       status, reason, created_at, checked_at,
-		       full_name, language, stars, rating, reply_hours, merged_percent
+		       full_name, language, stars, rating, reply_hours, merged_percent,
+		       count(*) OVER ()
 		FROM listed
 		ORDER BY array_position(ARRAY['free', 'maybe taken', 'taken'], status),
 		         (nth - 1) / $4::int,
@@ -78,18 +83,10 @@ func ListIssues(ctx context.Context, pool *pgxpool.Pool, filter Filter) ([]Liste
 		         reply_hours NULLS LAST,
 		         repo_id, nth
 		LIMIT $5 OFFSET $6`,
-		filter.Taken, filter.Language, filter.Search,
-		perProject, pageSize+1, (filter.Page-1)*pageSize)
+		filter.Taken, filter.Language, words,
+		perProject, PageSize, (filter.Page-1)*PageSize)
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
-	issues, err := pgx.CollectRows(rows, pgx.RowToStructByPos[ListedIssue])
-	if err != nil {
-		return nil, false, err
-	}
-	// We asked for one issue too many, only to see whether there is a next page.
-	if len(issues) > pageSize {
-		return issues[:pageSize], true, nil
-	}
-	return issues, false, nil
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[ListedIssue])
 }

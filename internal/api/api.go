@@ -1,10 +1,11 @@
-// Package api answers the website's requests with JSON.
+// Package api serves the website and answers its requests with JSON.
 package api
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"log"
 	"net/http"
 	"net/url"
@@ -22,8 +23,8 @@ const (
 	queryTimeout = 10 * time.Second
 )
 
-// Lister returns one page of issues and whether there are more.
-type Lister func(context.Context, db.Filter) ([]db.ListedIssue, bool, error)
+// Lister returns one page of issues.
+type Lister func(context.Context, db.Filter) ([]db.ListedIssue, error)
 
 type issue struct {
 	Title     string    `json:"title"`
@@ -49,11 +50,12 @@ type project struct {
 type issuePage struct {
 	Issues  []issue `json:"issues"`
 	Page    int     `json:"page"`
+	Total   int     `json:"total"` // 0 on a page after the last one
 	HasMore bool    `json:"has_more"`
 }
 
-// Handler serves every address of the API.
-func Handler(list Lister) http.Handler {
+// Handler serves the API, and the website's files on every other address.
+func Handler(list Lister, website fs.FS) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/issues", func(w http.ResponseWriter, r *http.Request) {
 		listIssues(w, r, list)
@@ -61,7 +63,20 @@ func Handler(list Lister) http.Handler {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Write([]byte("ok"))
 	})
-	return mux
+	mux.Handle("GET /", http.FileServerFS(website))
+	return secure(mux)
+}
+
+// secure lets pages load only our own files, so that even if a stranger's text
+// got into a page as code, the browser would refuse to run it.
+func secure(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "no-referrer")
+		next.ServeHTTP(w, r)
+	})
 }
 
 func listIssues(w http.ResponseWriter, r *http.Request, list Lister) {
@@ -73,7 +88,7 @@ func listIssues(w http.ResponseWriter, r *http.Request, list Lister) {
 
 	ctx, cancel := context.WithTimeout(r.Context(), queryTimeout)
 	defer cancel()
-	found, more, err := list(ctx, filter)
+	found, err := list(ctx, filter)
 	if err != nil {
 		// The details may name the database, so they go only to our log.
 		log.Printf("list issues: %v", err)
@@ -81,7 +96,11 @@ func listIssues(w http.ResponseWriter, r *http.Request, list Lister) {
 		return
 	}
 
-	page := issuePage{Issues: []issue{}, Page: filter.Page, HasMore: more}
+	page := issuePage{Issues: []issue{}, Page: filter.Page}
+	if len(found) > 0 {
+		page.Total = found[0].Total
+		page.HasMore = page.Total > filter.Page*db.PageSize
+	}
 	for _, i := range found {
 		page.Issues = append(page.Issues, issue{
 			Title: i.Title, URL: i.URL, Number: i.Number, Labels: i.Labels,

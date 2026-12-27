@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/hemantnagar123/first-pr-finder/internal/db"
+	"github.com/hemantnagar123/first-pr-finder/web"
 )
 
 func TestListIssues(t *testing.T) {
@@ -32,12 +33,12 @@ func TestListIssues(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			var got db.Filter
-			list := func(_ context.Context, filter db.Filter) ([]db.ListedIssue, bool, error) {
+			list := func(_ context.Context, filter db.Filter) ([]db.ListedIssue, error) {
 				got = filter
-				return nil, false, nil
+				return nil, nil
 			}
 			w := httptest.NewRecorder()
-			Handler(list).ServeHTTP(w, httptest.NewRequest("GET", test.address, nil))
+			Handler(list, web.Files).ServeHTTP(w, httptest.NewRequest("GET", test.address, nil))
 			if w.Code != test.status {
 				t.Fatalf("got status %d, want %d", w.Code, test.status)
 			}
@@ -51,18 +52,46 @@ func TestListIssues(t *testing.T) {
 func TestReplies(t *testing.T) {
 	get := func(list Lister) string {
 		w := httptest.NewRecorder()
-		Handler(list).ServeHTTP(w, httptest.NewRequest("GET", "/api/issues", nil))
+		Handler(list, web.Files).ServeHTTP(w, httptest.NewRequest("GET", "/api/issues", nil))
 		return w.Body.String()
 	}
 
-	empty := get(func(context.Context, db.Filter) ([]db.ListedIssue, bool, error) { return nil, false, nil })
+	empty := get(func(context.Context, db.Filter) ([]db.ListedIssue, error) { return nil, nil })
 	if !strings.Contains(empty, `"issues":[]`) {
 		t.Errorf("no issues must be an empty list, not null: %s", empty)
 	}
-	failed := get(func(context.Context, db.Filter) ([]db.ListedIssue, bool, error) {
-		return nil, false, errors.New("password=secret")
+	failed := get(func(context.Context, db.Filter) ([]db.ListedIssue, error) {
+		return nil, errors.New("password=secret")
 	})
 	if strings.Contains(failed, "secret") {
 		t.Errorf("the reply shows an inner error: %s", failed)
+	}
+}
+
+func TestHasMore(t *testing.T) {
+	for total, want := range map[int]string{20: `"has_more":false`, 21: `"has_more":true`} {
+		list := func(context.Context, db.Filter) ([]db.ListedIssue, error) {
+			return []db.ListedIssue{{Total: total}}, nil
+		}
+		w := httptest.NewRecorder()
+		Handler(list, web.Files).ServeHTTP(w, httptest.NewRequest("GET", "/api/issues", nil))
+		if !strings.Contains(w.Body.String(), want) {
+			t.Errorf("total %d: want %s in %s", total, want, w.Body)
+		}
+	}
+}
+
+func TestWebsite(t *testing.T) {
+	for address, kind := range map[string]string{
+		"/": "text/html", "/style.css": "text/css", "/app.js": "text/javascript",
+	} {
+		w := httptest.NewRecorder()
+		Handler(nil, web.Files).ServeHTTP(w, httptest.NewRequest("GET", address, nil))
+		if w.Code != 200 || !strings.HasPrefix(w.Header().Get("Content-Type"), kind) {
+			t.Errorf("%s: got status %d and type %q", address, w.Code, w.Header().Get("Content-Type"))
+		}
+		if w.Header().Get("Content-Security-Policy") == "" {
+			t.Errorf("%s: no security policy", address)
+		}
 	}
 }

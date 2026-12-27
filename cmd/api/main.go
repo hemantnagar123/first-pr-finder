@@ -1,4 +1,4 @@
-// Command api serves the website's data over HTTP.
+// Command api serves the website and its data over HTTP.
 package main
 
 import (
@@ -15,6 +15,7 @@ import (
 	"github.com/hemantnagar123/first-pr-finder/internal/api"
 	"github.com/hemantnagar123/first-pr-finder/internal/config"
 	"github.com/hemantnagar123/first-pr-finder/internal/db"
+	"github.com/hemantnagar123/first-pr-finder/web"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -45,12 +46,12 @@ func run() error {
 	}
 	defer pool.Close()
 
-	list := func(ctx context.Context, filter db.Filter) ([]db.ListedIssue, bool, error) {
+	list := func(ctx context.Context, filter db.Filter) ([]db.ListedIssue, error) {
 		return db.ListIssues(ctx, pool, filter)
 	}
 	server := &http.Server{
 		Addr:              address(),
-		Handler:           api.Handler(list),
+		Handler:           api.Handler(list, web.Files),
 		ReadHeaderTimeout: 5 * time.Second,
 		WriteTimeout:      20 * time.Second,
 		IdleTimeout:       time.Minute,

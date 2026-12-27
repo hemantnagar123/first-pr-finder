@@ -6,6 +6,7 @@ Finds open-source issues that are really free to work on, in projects that reply
 - **Project ratings:** measures how quickly a project replies to pull requests from outsiders, and how many it merges.
 - **Free, Maybe taken or Taken:** replays the comments of an issue from oldest to newest and tracks who asked for it and who was given it.
 - **Unclear comments:** word rules read most comments. `gemma4:e4b`, a small open model, reads the recent ones the rules do not understand.
+- **Website:** one page of plain HTML, CSS and JavaScript, served by the same Go program as the API.
 - **Schedule:** GitHub Actions refreshes the data every 6 hours.
 
 Built with Go and Postgres.
@@ -19,5 +20,6 @@ You need Go, Docker and a GitHub token without extra permissions.
 3. `go run ./cmd/migrate`
 4. `go run ./cmd/collector`
 5. `go run ./cmd/measure`
+6. `go run ./cmd/api`, then open http://localhost:8080
 
 Run the tests with `go test ./...`.
