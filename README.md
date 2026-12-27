@@ -1,0 +1,21 @@
+# First PR Finder
+
+Finds open-source issues that are really free to work on, in projects that reply to newcomers. Work in progress.
+
+- **Collector:** reads beginner issues, labels and comments from Go projects through GitHub's GraphQL API.
+- **Project ratings:** measures how quickly a project replies to pull requests from outsiders, and how many it merges.
+- **Free, Maybe taken or Taken:** replays the comments of an issue from oldest to newest and tracks who asked for it and who was given it.
+
+Built with Go and Postgres.
+
+## Run it
+
+You need Go, Docker and a GitHub token without extra permissions.
+
+1. Copy `.env.example` to `.env` and add your token.
+2. `docker compose up -d --wait`
+3. `go run ./cmd/migrate`
+4. `go run ./cmd/collector`
+5. `go run ./cmd/measure`
+
+Run the tests with `go test ./...`.

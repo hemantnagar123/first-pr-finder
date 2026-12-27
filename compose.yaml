@@ -1,0 +1,23 @@
+# Local database for building and testing. The live site uses Neon.
+services:
+  db:
+    image: pgvector/pgvector:pg18
+    environment:
+      POSTGRES_USER: finder
+      POSTGRES_PASSWORD: finder
+      POSTGRES_DB: first_pr_finder
+    ports:
+      # 5433 on the laptop, because another Postgres already uses 5432.
+      # 127.0.0.1 keeps it unreachable from other machines.
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - db_data:/var/lib/postgresql
+      - ./migrations:/migrations:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "localhost", "-U", "finder", "-d", "first_pr_finder"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  db_data:
