@@ -8,7 +8,7 @@ Finds open-source issues that are really free to work on, in projects that reply
 - **Unclear comments:** word rules read most comments. `gemma4:e4b`, a small open model, reads the recent ones the rules do not understand.
 - **Wrong answers:** the collector remembers every answer it gave. An issue called Free counts as wrong if someone had claimed it, or opened a pull request for it, before that. `go run ./cmd/report` shows the numbers for each language.
 - **Website:** one page of plain HTML, CSS and JavaScript, served by the same Go program as the API.
-- **Schedule:** GitHub Actions refreshes the data every 6 hours.
+- **Schedule:** GitHub Actions refreshes the data about every 6 hours, for up to two hours each time.
 
 Built with Go and Postgres.
 

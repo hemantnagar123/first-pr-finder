@@ -1,22 +1,64 @@
-# Refreshes the live database every 6 hours. Each run carries on where the last
-# one stopped. It can also be started by hand:
+# Refreshes the live database at most every 6 hours. Each run carries on where the
+# last one stopped. It can also be started by hand:
 # Actions > Collect issues > Run workflow.
 name: Collect issues
 
 on:
   schedule:
-    - cron: "23 */6 * * *" # UTC, and not on the hour, when GitHub is busiest
+    # GitHub skips many scheduled runs, so it gets a chance every hour. The job
+    # "due" stops the ones that come too early.
+    - cron: "23 * * * *" # not on the hour, when GitHub is busiest
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# Two runs at once would do the same work twice.
-concurrency:
-  group: collect
-
 jobs:
+  # This asks GitHub and not our database, because waking the database every hour
+  # would use up its free plan.
+  due:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      now: ${{ steps.check.outputs.now }}
+    steps:
+      - name: Check that the last collection began at least 6 hours ago
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          RUNS: repos/${{ github.repository }}/actions
+          THIS_RUN: ${{ github.run_id }}
+        run: |
+          if [ "$EVENT" = workflow_dispatch ]; then
+            echo "Started by hand."
+            echo "now=true" >> "$GITHUB_OUTPUT"
+            exit
+          fi
+
+          # A run may wait for another one before it collects, so look back further.
+          created=$(date -u -d '10 hours ago' +%Y-%m-%dT%H:%M:%SZ)
+          limit=$(date -u -d '6 hours ago' +%Y-%m-%dT%H:%M:%SZ)
+          ids=$(gh api "$RUNS/workflows/collect.yml/runs?per_page=100&created=%3E%3D$created" \
+            --jq ".workflow_runs[] | select(.id != $THIS_RUN) | .id")
+          for id in $ids; do
+            began=$(gh api "$RUNS/runs/$id/jobs" \
+              --jq ".jobs[] | select(.name == \"collect\" and .conclusion != \"skipped\" and .started_at > \"$limit\") | .started_at")
+            if [ -n "$began" ]; then
+              echo "Not yet, the last collection began at $began."
+              exit
+            fi
+          done
+          echo "now=true" >> "$GITHUB_OUTPUT"
+
   collect:
+    needs: due
+    if: needs.due.outputs.now == 'true'
+    # Two at once would do the same work twice.
+    concurrency:
+      group: collect
     runs-on: ubuntu-latest
     timeout-minutes: 180 # the programs stop by themselves before that
     steps:
