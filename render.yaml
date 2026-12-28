@@ -1,0 +1,13 @@
+# Tells Render how to run the website. It deploys again after every push to main.
+services:
+  - type: web
+    name: first-pr-finder
+    runtime: go
+    plan: free
+    region: singapore # close to the database
+    buildCommand: go build -o bin/api ./cmd/api
+    startCommand: bin/api
+    healthCheckPath: /healthz # does not wake the database
+    envVars:
+      - key: DATABASE_URL
+        sync: false # Render asks for it, so it never gets into this file
