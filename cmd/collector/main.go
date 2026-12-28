@@ -1,6 +1,6 @@
 // Command collector finds active projects on GitHub, saves their open "good
-// first issues", rechecks saved issues that the search did not return, and reads
-// the comments of issues that changed.
+// first issues", rechecks saved issues that the search did not return, looks for
+// pull requests that solve them, and reads the comments of issues that changed.
 package main
 
 import (
@@ -28,8 +28,8 @@ const (
 // were tested with this one.
 const modelName = "gemma4:e4b"
 
-// A new language is tested before visitors can choose it, so its option in
-// web/index.html stays disabled until it passes.
+// A new language is tested before visitors can choose it. Once it passes, add
+// it to the menu in web/index.html.
 var languages = []string{"Go", "Python"}
 
 // starGroups splits projects by size. Without this, big projects fill the
@@ -119,17 +119,49 @@ func collect(ctx context.Context, conn *pgx.Conn, gh *github.Client, model *clai
 	}
 	fmt.Printf("recheck: asked about %d, now closed %d, gone %d\n", len(ids), closed, len(missing))
 
-	// Step 3: work out who is working on each issue.
-	readErr := readComments(ctx, conn, gh, model)
+	// Steps 3 and 4: work out who is working on each issue. The comments do not
+	// depend on the pull requests, so one may fail without stopping the other.
+	workErr := errors.Join(findPulls(ctx, conn, gh), readComments(ctx, conn, gh, model))
 
-	// Step 4: remember what the site says now. If step 3 stopped halfway, the
-	// site still shows what it saved, so this must run too.
+	// Step 5: remember what the site says now. If a step above stopped halfway,
+	// the site still shows what it saved, so this must run too.
 	changed, err := db.SaveHistory(ctx, conn)
 	if err != nil {
-		return errors.Join(readErr, fmt.Errorf("save history: %w", err))
+		return errors.Join(workErr, fmt.Errorf("save history: %w", err))
 	}
 	fmt.Printf("history: %d answers are new or changed\n", changed)
-	return readErr
+	return workErr
+}
+
+// findPulls looks for open pull requests that promise to solve an issue but
+// that GitHub did not link to it.
+func findPulls(ctx context.Context, conn *pgx.Conn, gh *github.Client) error {
+	issues, err := db.UnlinkedIssues(ctx, conn)
+	if err != nil {
+		return fmt.Errorf("find issues without a pull request: %w", err)
+	}
+
+	found := 0
+	for batch := range slices.Chunk(issues, github.IssuesPerPullSearch) {
+		var refs []github.IssueRef
+		for _, issue := range batch {
+			refs = append(refs, issue.Ref())
+		}
+		pullsAt, err := gh.PromisedPullsAt(ctx, refs)
+		if err != nil {
+			return err
+		}
+		if err := db.SavePromisedPulls(ctx, conn, batch, pullsAt); err != nil {
+			return fmt.Errorf("save pull requests: %w", err)
+		}
+		for _, at := range pullsAt {
+			if at != nil {
+				found++
+			}
+		}
+	}
+	fmt.Printf("pull requests: found %d more for %d issues\n", found, len(issues))
+	return nil
 }
 
 // readComments saves as it goes, so if it stops, the next run carries on.

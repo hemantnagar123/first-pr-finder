@@ -36,7 +36,7 @@ func SaveIssues(ctx context.Context, conn *pgx.Conn, issues []github.Issue, chec
 		queue("issue "+issue.URL, saveIssue,
 			issue.ID, issue.Repository.ID, issue.Number, issue.Title, issue.URL, issue.State,
 			issue.CreatedAt, issue.UpdatedAt, checkedAt,
-			issue.Assignees.TotalCount > 0, issue.HasOpenPR())
+			issue.Assignees.TotalCount > 0, issue.OpenPullAt())
 
 		// Lower case, because projects write "Docs" and "docs".
 		labels := []string{} // not nil, so an issue without labels loses its old ones
@@ -78,18 +78,19 @@ const (
 			checked_at = EXCLUDED.checked_at`
 
 	saveIssue = `
-		INSERT INTO issues (github_id, repo_id, number, title, url, state, created_at, updated_at, checked_at, assigned, has_open_pr)
-		VALUES ($1, (SELECT id FROM repos WHERE github_id = $2), $3, $4, $5, $6, $7, $8, $9, $10, $11)
+		INSERT INTO issues (github_id, repo_id, number, title, url, state, created_at, updated_at, checked_at, assigned, has_open_pr, linked_pull_at)
+		VALUES ($1, (SELECT id FROM repos WHERE github_id = $2), $3, $4, $5, $6, $7, $8, $9, $10, $11::timestamptz IS NOT NULL, $11)
 		ON CONFLICT (github_id) DO UPDATE SET
-			repo_id     = EXCLUDED.repo_id,
-			number      = EXCLUDED.number,
-			title       = EXCLUDED.title,
-			url         = EXCLUDED.url,
-			state       = EXCLUDED.state,
-			updated_at  = EXCLUDED.updated_at,
-			checked_at  = EXCLUDED.checked_at,
-			assigned    = EXCLUDED.assigned,
-			has_open_pr = EXCLUDED.has_open_pr`
+			repo_id        = EXCLUDED.repo_id,
+			number         = EXCLUDED.number,
+			title          = EXCLUDED.title,
+			url            = EXCLUDED.url,
+			state          = EXCLUDED.state,
+			updated_at     = EXCLUDED.updated_at,
+			checked_at     = EXCLUDED.checked_at,
+			assigned       = EXCLUDED.assigned,
+			has_open_pr    = EXCLUDED.has_open_pr,
+			linked_pull_at = EXCLUDED.linked_pull_at`
 
 	// Together, these make our saved labels match the ones on GitHub now.
 	removeOldLabels = `

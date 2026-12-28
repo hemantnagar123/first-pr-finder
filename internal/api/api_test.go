@@ -90,7 +90,7 @@ func TestHasMore(t *testing.T) {
 
 func TestWebsite(t *testing.T) {
 	for address, kind := range map[string]string{
-		"/": "text/html", "/style.css": "text/css", "/app.js": "text/javascript",
+		"/": "text/html", "/support": "text/html", "/style.css": "text/css", "/app.js": "text/javascript",
 	} {
 		w := httptest.NewRecorder()
 		Handler(nil, web.Files).ServeHTTP(w, httptest.NewRequest("GET", address, nil))
@@ -99,6 +99,10 @@ func TestWebsite(t *testing.T) {
 		}
 		if w.Header().Get("Content-Security-Policy") == "" {
 			t.Errorf("%s: no security policy", address)
+		}
+		outside := strings.Contains(w.Header().Get("Content-Security-Policy"), "razorpay")
+		if outside != (address == "/support") {
+			t.Errorf("%s: lets in Razorpay's code: %v", address, outside)
 		}
 	}
 }

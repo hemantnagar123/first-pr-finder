@@ -36,18 +36,47 @@ type Issue struct {
 	UpdatedAt  time.Time
 	Labels     struct{ Nodes []struct{ Name string } }
 	Assignees  struct{ TotalCount int }
-	LinkedPRs  struct{ Nodes []struct{ State string } }
+	LinkedPRs  struct{ Nodes []IssuePull }
 	Repository Repo
 }
 
-// HasOpenPR says whether an open pull request will close this issue.
-func (i Issue) HasOpenPR() bool {
-	for _, pr := range i.LinkedPRs.Nodes {
-		if pr.State == "OPEN" {
-			return true
+// OpenPullAt says when the open pull requests that will close this issue last
+// got new code. It returns nil if there are none.
+func (i Issue) OpenPullAt() *time.Time {
+	var open []IssuePull
+	for _, pull := range i.LinkedPRs.Nodes {
+		if pull.State == "OPEN" {
+			open = append(open, pull)
 		}
 	}
-	return false
+	return lastCode(open)
+}
+
+// IssuePull is a pull request that may solve an issue.
+type IssuePull struct {
+	State     string // OPEN, CLOSED or MERGED
+	Title     string
+	Body      string
+	CreatedAt time.Time
+	HeadRef   *struct { // nil if the branch was deleted, so no new code can come
+		Target struct{ CommittedDate time.Time }
+	}
+}
+
+// lastCode says when any of the pull requests last got new code. Opening one
+// counts too. It returns nil if there are none.
+func lastCode(pulls []IssuePull) *time.Time {
+	var last *time.Time
+	for _, pull := range pulls {
+		at := pull.CreatedAt
+		if pull.HeadRef != nil && pull.HeadRef.Target.CommittedDate.After(at) {
+			at = pull.HeadRef.Target.CommittedDate
+		}
+		if last == nil || at.After(*last) {
+			last = &at
+		}
+	}
+	return last
 }
 
 type Client struct {
@@ -71,7 +100,11 @@ const (
 	issueFields = `id number title url state createdAt updatedAt
           labels(first: 20) { nodes { name } }
           assignees(first: 1) { totalCount }
-          linkedPRs: closedByPullRequestsReferences(first: 10) { nodes { state } }`
+          linkedPRs: closedByPullRequestsReferences(first: 10) { nodes { state ` + issuePullFields + ` } }`
+
+	// We read the last commit through the branch, because asking for a list of
+	// commits makes the search use over four times as much of our hourly limit.
+	issuePullFields = `createdAt headRef { target { ... on Commit { committedDate } } }`
 )
 
 // reposPerCall is kept low because every project brings its issues along,

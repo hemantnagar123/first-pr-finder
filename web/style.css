@@ -43,4 +43,5 @@ ul { list-style: none; margin: 0; padding: 0; }
 .maybe .status { color: var(--maybe); }
 /* A taken issue is crossed off, like a line on a paper list. */
 .taken a.title { text-decoration: line-through; color: var(--soft); font-weight: 400; }
+.pay { min-height: 4.5rem; margin: 1.75rem 0; } /* keeps the page still while the button loads */
 footer { margin-top: 3.5rem; color: var(--soft); font-size: .875rem; }

@@ -23,8 +23,7 @@ const (
 	maxAge       = 36500 // days
 	queryTimeout = 10 * time.Second
 
-	// defaultLanguage is used when a request names no language. A language that
-	// is still in testing is switched off in web/index.html.
+	// defaultLanguage is used when a request names no language.
 	defaultLanguage = "Go"
 )
 
@@ -76,9 +75,24 @@ func Handler(list Lister, website fs.FS) http.Handler {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Write([]byte("ok"))
 	})
+	mux.HandleFunc("GET /support", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Security-Policy", supportPolicy)
+		http.ServeFileFS(w, r, website, "support.html")
+	})
 	mux.Handle("GET /", http.FileServerFS(website))
 	return secure(mux)
 }
+
+// supportPolicy also lets in what Razorpay's payment button needs. Only the
+// support page has it, so that outside code never runs next to the issue list.
+// The button works without Razorpay's analytics and font, so those stay blocked.
+const supportPolicy = "default-src 'self'; " +
+	"script-src 'unsafe-eval' https://checkout.razorpay.com https://cdn.razorpay.com/static/assets/; " +
+	"style-src 'self' 'unsafe-inline'; " +
+	"img-src 'self' data: https://*.razorpay.com; " +
+	"connect-src https://*.razorpay.com; " +
+	"frame-src https://razorpay.com https://*.razorpay.com; " +
+	"base-uri 'none'; form-action 'self' https://api.razorpay.com; frame-ancestors 'none'"
 
 // secure lets pages load only our own files, so that even if a stranger's text
 // got into a page as code, the browser would refuse to run it.

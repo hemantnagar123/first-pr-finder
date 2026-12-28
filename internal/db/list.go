@@ -76,7 +76,7 @@ func ListIssues(ctx context.Context, pool *pgxpool.Pool, filter Filter) ([]Liste
 			  AND r.stars >= $8
 			  AND ($9 = 0 OR r.stars <= $9)
 			  AND ($10 = 0 OR i.created_at > now() - make_interval(days => $10))
-			  AND (NOT $11 OR (NOT i.assigned AND NOT i.has_open_pr
+			  AND (NOT $11 OR (NOT i.assigned AND NOT i.has_open_pr AND i.promised_pull_at IS NULL
 			                   AND COALESCE(i.given_at, i.unclear_at, i.asked_at) IS NULL))
 			  AND NOT EXISTS (
 			      SELECT 1 FROM unnest($3::text[]) AS word
