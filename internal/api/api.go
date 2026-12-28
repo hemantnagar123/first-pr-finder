@@ -19,13 +19,21 @@ import (
 
 const (
 	maxPage      = 1000
-	maxSearch    = 100 // letters
+	maxSearch    = 100   // letters
+	maxAge       = 36500 // days
 	queryTimeout = 10 * time.Second
 
-	// defaultLanguage is what the website shows, because it does not ask for a
-	// language yet. Other languages may still be in testing.
+	// defaultLanguage is used when a request names no language. A language that
+	// is still in testing is switched off in web/index.html.
 	defaultLanguage = "Go"
 )
+
+// sizes are the same star groups that the collector uses.
+var sizes = map[string]struct{ min, max int }{
+	"small":  {0, 499},
+	"medium": {500, 4999},
+	"large":  {5000, 0}, // no upper limit
+}
 
 // Lister returns one page of issues.
 type Lister func(context.Context, db.Filter) ([]db.ListedIssue, error)
@@ -120,7 +128,8 @@ func listIssues(w http.ResponseWriter, r *http.Request, list Lister) {
 	reply(w, http.StatusOK, page)
 }
 
-// parseFilter reads ?q=&lang=&taken=&page=. All of them may be left out.
+// parseFilter reads ?q=&lang=&size=&days=&good=&unclaimed=&taken=&page=.
+// All of them may be left out.
 func parseFilter(query url.Values) (db.Filter, error) {
 	filter := db.Filter{
 		Search:   strings.TrimSpace(query.Get("q")),
@@ -139,10 +148,27 @@ func parseFilter(query url.Values) (db.Filter, error) {
 			return filter, errors.New("q and lang must be plain text")
 		}
 	}
-	if taken := query.Get("taken"); taken != "" {
+	if name := query.Get("size"); name != "" {
+		size, ok := sizes[name]
+		if !ok {
+			return filter, errors.New("size must be small, medium or large")
+		}
+		filter.MinStars, filter.MaxStars = size.min, size.max
+	}
+	if days := query.Get("days"); days != "" {
 		var err error
-		if filter.Taken, err = strconv.ParseBool(taken); err != nil {
-			return filter, errors.New("taken must be true or false")
+		if filter.MaxAgeDays, err = strconv.Atoi(days); err != nil || filter.MaxAgeDays < 1 || filter.MaxAgeDays > maxAge {
+			return filter, errors.New("days must be a number from 1 to 36500")
+		}
+	}
+	for name, value := range map[string]*bool{
+		"good": &filter.Good, "unclaimed": &filter.Unclaimed, "taken": &filter.Taken,
+	} {
+		if text := query.Get(name); text != "" {
+			var err error
+			if *value, err = strconv.ParseBool(text); err != nil {
+				return filter, errors.New(name + " must be true or false")
+			}
 		}
 	}
 	if page := query.Get("page"); page != "" {

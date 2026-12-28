@@ -14,14 +14,51 @@
   <header><a class="home" href="/">First PR Finder</a></header>
   <main>
     <h1>Open-source issues nobody has taken yet</h1>
-    <form class="controls" id="filters" role="search">
-      <div class="field grow">
+    <form id="filters" role="search">
+      <div class="field">
         <label for="q">Search issues</label>
         <input type="search" id="q" maxlength="100" autocomplete="off">
       </div>
-      <div class="check">
-        <input type="checkbox" id="taken">
-        <label for="taken">Show taken</label>
+      <div class="menus">
+        <div class="field">
+          <label for="lang">Language</label>
+          <select id="lang">
+            <option value="Go">Go</option>
+            <option value="Python" disabled>Python (coming soon)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="size">Project size</label>
+          <select id="size">
+            <option value="">Any size</option>
+            <option value="small">Under 500 stars</option>
+            <option value="medium">500 to 4,999 stars</option>
+            <option value="large">5,000 stars or more</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="days">Issue opened</label>
+          <select id="days">
+            <option value="">Any time</option>
+            <option value="30">In the last 30 days</option>
+            <option value="90">In the last 3 months</option>
+            <option value="365">In the last year</option>
+          </select>
+        </div>
+      </div>
+      <div class="checks">
+        <div class="check">
+          <input type="checkbox" id="unclaimed">
+          <label for="unclaimed">Never claimed</label>
+        </div>
+        <div class="check">
+          <input type="checkbox" id="good">
+          <label for="good">Good projects only</label>
+        </div>
+        <div class="check">
+          <input type="checkbox" id="taken">
+          <label for="taken">Show taken</label>
+        </div>
       </div>
     </form>
     <p class="message" id="message" role="status"></p>
@@ -31,6 +68,7 @@
   </main>
   <footer>
     <p><span id="updated"></span> Someone may have taken an issue since then, so read its comments before you start.</p>
+    <p>Good projects usually answer newcomers within 2 days and merge at least 30% of their pull requests.</p>
   </footer>
 </div>
 </body>

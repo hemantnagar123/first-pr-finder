@@ -11,10 +11,15 @@ import (
 
 // Filter says which issues to list. Empty fields mean no filter.
 type Filter struct {
-	Search   string // every word must be in the title, project name or a label
-	Language string
-	Taken    bool // also list taken issues, at the end
-	Page     int  // starts at 1
+	Search     string // every word must be in the title, project name or a label
+	Language   string
+	MinStars   int
+	MaxStars   int
+	MaxAgeDays int  // days since the issue was opened
+	Good       bool // only projects rated good to newcomers
+	Unclaimed  bool // only issues that nobody asked for or works on
+	Taken      bool // also list taken issues, at the end
+	Page       int  // starts at 1
 }
 
 type ListedIssue struct {
@@ -67,6 +72,12 @@ func ListIssues(ctx context.Context, pool *pgxpool.Pool, filter Filter) ([]Liste
 			WHERE i.state = 'OPEN'
 			  AND (s.status IN ('free', 'maybe taken') OR ($1 AND s.status = 'taken'))
 			  AND ($2 = '' OR lower(r.language) = lower($2))
+			  AND (NOT $7 OR g.rating = 'good to newcomers')
+			  AND r.stars >= $8
+			  AND ($9 = 0 OR r.stars <= $9)
+			  AND ($10 = 0 OR i.created_at > now() - make_interval(days => $10))
+			  AND (NOT $11 OR (NOT i.assigned AND NOT i.has_open_pr
+			                   AND COALESCE(i.given_at, i.unclear_at, i.asked_at) IS NULL))
 			  AND NOT EXISTS (
 			      SELECT 1 FROM unnest($3::text[]) AS word
 			      WHERE strpos(lower(i.title || ' ' || r.full_name), word) = 0
@@ -86,7 +97,8 @@ func ListIssues(ctx context.Context, pool *pgxpool.Pool, filter Filter) ([]Liste
 		         repo_id, nth
 		LIMIT $5 OFFSET $6`,
 		filter.Taken, filter.Language, words,
-		perProject, PageSize, (filter.Page-1)*PageSize)
+		perProject, PageSize, (filter.Page-1)*PageSize,
+		filter.Good, filter.MinStars, filter.MaxStars, filter.MaxAgeDays, filter.Unclaimed)
 	if err != nil {
 		return nil, err
 	}

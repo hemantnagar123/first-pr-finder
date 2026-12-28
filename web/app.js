@@ -3,7 +3,8 @@
 const LABEL = { "free": "Free", "maybe taken": "Maybe taken", "taken": "Taken" };
 
 const search = document.getElementById("q");
-const taken = document.getElementById("taken");
+const menus = ["lang", "size", "days"].map(id => document.getElementById(id));
+const checks = ["unclaimed", "good", "taken"].map(id => document.getElementById(id));
 const message = document.getElementById("message");
 const list = document.getElementById("issues");
 const more = document.getElementById("more");
@@ -67,7 +68,9 @@ async function load(wanted) {
   const slow = setTimeout(() => { message.textContent = "Loading issues…"; }, 300);
 
   try {
-    const query = new URLSearchParams({ q: search.value.trim(), taken: taken.checked, page: wanted });
+    const query = new URLSearchParams({ q: search.value.trim(), page: wanted });
+    for (const menu of menus) query.set(menu.id, menu.value);
+    for (const check of checks) query.set(check.id, check.checked);
     const answer = await fetch("/api/issues?" + query, { signal: mine.signal });
     if (!answer.ok) throw new Error("status " + answer.status);
     const result = await answer.json();
@@ -85,7 +88,7 @@ async function load(wanted) {
     const rows = fresh.map(row);
     list.append(...rows);
 
-    message.textContent = total ? `${plural(total, "issue")}, best first` : "No issues match. Try fewer words.";
+    message.textContent = total ? `${plural(total, "issue")}, best first` : "No issues match. Try fewer words or filters.";
     more.textContent = "Show more";
     more.hidden = !result.has_more;
     // Keyboard users carry on at the first new issue.
@@ -110,7 +113,7 @@ search.addEventListener("input", () => {
   clearTimeout(typing);
   typing = setTimeout(() => load(1), 250);
 });
-taken.addEventListener("change", () => load(1));
+for (const filter of [...menus, ...checks]) filter.addEventListener("change", () => load(1));
 more.addEventListener("click", () => load(page + 1));
 document.getElementById("filters").addEventListener("submit", event => {
   event.preventDefault();

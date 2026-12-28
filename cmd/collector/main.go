@@ -28,8 +28,8 @@ const (
 // were tested with this one.
 const modelName = "gemma4:e4b"
 
-// The website shows only defaultLanguage in internal/api, so a new language can
-// be tested here first.
+// A new language is tested before visitors can choose it, so its option in
+// web/index.html stays disabled until it passes.
 var languages = []string{"Go", "Python"}
 
 // starGroups splits projects by size. Without this, big projects fill the
