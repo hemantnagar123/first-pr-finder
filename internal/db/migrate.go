@@ -9,9 +9,19 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// migrateLock is any number that nothing else in this database locks.
+const migrateLock = 20261228
+
 // Migrate runs every .sql file that this database has not run yet, in name
 // order, and returns the names of the files it ran.
 func Migrate(ctx context.Context, conn *pgx.Conn, files fs.FS) ([]string, error) {
+	// The website and the collector may both start this at the same time, so
+	// the second one waits here until the first is done.
+	if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock($1)`, migrateLock); err != nil {
+		return nil, fmt.Errorf("wait for other migrations: %w", err)
+	}
+	defer conn.Exec(ctx, `SELECT pg_advisory_unlock($1)`, migrateLock)
+
 	_, err := conn.Exec(ctx, `
 		CREATE TABLE IF NOT EXISTS schema_migrations (
 			name   TEXT PRIMARY KEY,

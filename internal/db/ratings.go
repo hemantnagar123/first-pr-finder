@@ -31,8 +31,8 @@ func ReposToMeasure(ctx context.Context, conn *pgx.Conn, since time.Time) ([]Rep
 func SaveStats(ctx context.Context, conn *pgx.Conn, repoID int64, stats rating.Stats) error {
 	_, err := conn.Exec(ctx, `
 		UPDATE repos
-		SET outsider_prs = $2, outsider_merged = $3, reply_hours = $4, measured_at = now()
+		SET outsider_prs = $2, outsider_merged = $3, reply_hours = $4, bot_first_prs = $5, measured_at = now()
 		WHERE id = $1`,
-		repoID, stats.OutsiderPRs, stats.Merged, stats.ReplyHours)
+		repoID, stats.OutsiderPRs, stats.Merged, stats.ReplyHours, stats.BotFirst)
 	return err
 }

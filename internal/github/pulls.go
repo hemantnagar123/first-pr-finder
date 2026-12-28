@@ -11,14 +11,20 @@ import (
 // refuses the query if it has to gather much more than this.
 const ReposPerPullCall = 5
 
+// Reply is a comment or a review.
 type Reply struct {
-	CreatedAt time.Time
-	Author    *User // nil if the account was deleted
+	CreatedAt         time.Time
+	Author            *User // nil if the account was deleted
+	AuthorAssociation string
+
+	// GitHub tells us this only for reviews.
+	AuthorCanPushToRepository bool
 }
 
 type PullRequest struct {
 	CreatedAt         time.Time
-	Merged            bool
+	MergedAt          *time.Time // nil if it was not merged
+	MergedBy          *User
 	Author            *User // nil if the account was deleted
 	AuthorAssociation string
 	Comments          struct{ Nodes []Reply }
@@ -29,10 +35,11 @@ const pullFields = `
 fragment pulls on SearchResultItemConnection {
   nodes {
     ... on PullRequest {
-      createdAt merged authorAssociation
+      createdAt mergedAt authorAssociation
       author { login type: __typename }
-      comments(first: 6) { nodes { createdAt author { login type: __typename } } }
-      reviews(first: 6) { nodes { createdAt author { login type: __typename } } }
+      mergedBy { login type: __typename }
+      comments(first: 6) { nodes { createdAt authorAssociation author { login type: __typename } } }
+      reviews(first: 6) { nodes { createdAt authorAssociation authorCanPushToRepository author { login type: __typename } } }
     }
   }
 }`

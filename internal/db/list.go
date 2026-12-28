@@ -31,8 +31,9 @@ type ListedIssue struct {
 	Language      *string // nil if GitHub has not detected one
 	Stars         int
 	Rating        string
-	ReplyHours    *float64 // nil if most pull requests got no reply
+	ReplyHours    *float64 // nil if the team did not answer most pull requests
 	MergedPercent *int     // nil if there were none to look at
+	BotFirst      bool     // most pull requests got a bot's reply before the team's answer
 
 	Total int // how many issues match, over all pages
 }
@@ -54,6 +55,7 @@ func ListIssues(ctx context.Context, pool *pgxpool.Pool, filter Filter) ([]Liste
 			SELECT i.*, s.status, s.reason,
 			       r.full_name, r.language, r.stars, r.reply_hours, g.rating,
 			       r.outsider_merged * 100 / NULLIF(r.outsider_prs, 0) AS merged_percent,
+			       COALESCE(r.bot_first_prs * 2 > r.outsider_prs, false) AS bot_first,
 			       row_number() OVER (
 			           PARTITION BY i.repo_id, s.status
 			           ORDER BY i.created_at DESC, i.id
@@ -74,7 +76,7 @@ func ListIssues(ctx context.Context, pool *pgxpool.Pool, filter Filter) ([]Liste
 		SELECT title, url, number,
 		       ARRAY(SELECT name FROM issue_labels WHERE issue_id = listed.id ORDER BY name),
 		       status, reason, created_at, checked_at,
-		       full_name, language, stars, rating, reply_hours, merged_percent,
+		       full_name, language, stars, rating, reply_hours, merged_percent, bot_first,
 		       count(*) OVER ()
 		FROM listed
 		ORDER BY array_position(ARRAY['free', 'maybe taken', 'taken'], status),

@@ -45,6 +45,7 @@ type project struct {
 	Rating        string   `json:"rating"`
 	ReplyHours    *float64 `json:"reply_hours"`
 	MergedPercent *int     `json:"merged_percent"`
+	BotFirst      bool     `json:"bot_first"`
 }
 
 type issuePage struct {
@@ -108,7 +109,7 @@ func listIssues(w http.ResponseWriter, r *http.Request, list Lister) {
 			CreatedAt: i.CreatedAt, CheckedAt: i.CheckedAt,
 			Project: project{
 				Name: i.Project, Language: i.Language, Stars: i.Stars, Rating: i.Rating,
-				ReplyHours: i.ReplyHours, MergedPercent: i.MergedPercent,
+				ReplyHours: i.ReplyHours, MergedPercent: i.MergedPercent, BotFirst: i.BotFirst,
 			},
 		})
 	}

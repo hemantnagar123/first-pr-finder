@@ -118,7 +118,16 @@ func collect(ctx context.Context, conn *pgx.Conn, gh *github.Client, model *clai
 	fmt.Printf("recheck: asked about %d, now closed %d, gone %d\n", len(ids), closed, len(missing))
 
 	// Step 3: work out who is working on each issue.
-	return readComments(ctx, conn, gh, model)
+	readErr := readComments(ctx, conn, gh, model)
+
+	// Step 4: remember what the site says now. If step 3 stopped halfway, the
+	// site still shows what it saved, so this must run too.
+	changed, err := db.SaveHistory(ctx, conn)
+	if err != nil {
+		return errors.Join(readErr, fmt.Errorf("save history: %w", err))
+	}
+	fmt.Printf("history: %d answers are new or changed\n", changed)
+	return readErr
 }
 
 // readComments saves as it goes, so if it stops, the next run carries on.

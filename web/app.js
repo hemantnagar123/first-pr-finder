@@ -34,9 +34,10 @@ function plural(n, word) {
 
 function replyTime(project) {
   if (project.rating === "not enough data") return "too few pull requests to judge its replies";
-  if (project.reply_hours === null) return "most newcomers' pull requests got no reply";
+  const bot = project.bot_first ? "a bot replies first, " : "";
+  if (project.reply_hours === null) return bot + "the team often does not answer newcomers";
   const hours = Math.max(1, Math.round(project.reply_hours));
-  return "usually replies within " + (hours < 48 ? plural(hours, "hour") : plural(Math.round(hours / 24), "day"));
+  return bot + "the team usually answers within " + (hours < 48 ? plural(hours, "hour") : plural(Math.round(hours / 24), "day"));
 }
 
 function row(issue) {
