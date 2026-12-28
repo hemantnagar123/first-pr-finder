@@ -6,7 +6,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 )
 
 // IssuesPerPullSearch is how many issues to ask about in one call.
@@ -20,10 +19,9 @@ type IssueRef struct {
 
 // PromisedPullsAt finds open pull requests that promise to solve an issue, such
 // as "Fixes #123". GitHub links the two only for some words, and only if the
-// pull request goes to the main branch, so we read the text too. It says when
-// they last got new code, or nil if there are none. Answers are in the order of
-// refs, at most IssuesPerPullSearch of them.
-func (c *Client) PromisedPullsAt(ctx context.Context, refs []IssueRef) ([]*time.Time, error) {
+// pull request goes to the main branch, so we read the text too. Answers are in
+// the order of refs, at most IssuesPerPullSearch of them.
+func (c *Client) PromisedPulls(ctx context.Context, refs []IssueRef) ([]PullDates, error) {
 	// One query holds a separate search for each issue: i0, i1, i2...
 	var query strings.Builder
 	query.WriteString("query {\n")
@@ -41,7 +39,7 @@ func (c *Client) PromisedPullsAt(ctx context.Context, refs []IssueRef) ([]*time.
 		return nil, fmt.Errorf("search pull requests: %w", err)
 	}
 
-	at := make([]*time.Time, len(refs))
+	dates := make([]PullDates, len(refs))
 	for i, ref := range refs {
 		var promised []IssuePull
 		for _, pull := range data[fmt.Sprintf("i%d", i)].Nodes {
@@ -49,9 +47,9 @@ func (c *Client) PromisedPullsAt(ctx context.Context, refs []IssueRef) ([]*time.
 				promised = append(promised, pull)
 			}
 		}
-		at[i] = lastCode(promised)
+		dates[i] = datesOf(promised)
 	}
-	return at, nil
+	return dates, nil
 }
 
 var (

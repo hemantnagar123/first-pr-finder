@@ -9,12 +9,12 @@ import (
 // Answers returns the saved labels by comment ID. The questions map holds the
 // fingerprint of what we would ask now, and answers to an older question, from
 // before an edit or a model change, are left out.
-func Answers(ctx context.Context, conn *pgx.Conn, questions map[string]string) (map[string]string, error) {
+func Answers(ctx context.Context, db DB, questions map[string]string) (map[string]string, error) {
 	var ids []string
 	for id := range questions {
 		ids = append(ids, id)
 	}
-	rows, err := conn.Query(ctx, `
+	rows, err := db.Query(ctx, `
 		SELECT comment_id, label, question_hash
 		FROM comment_answers
 		WHERE comment_id = ANY($1)`, ids)
@@ -34,8 +34,8 @@ func Answers(ctx context.Context, conn *pgx.Conn, questions map[string]string) (
 }
 
 // SaveAnswer keeps one row per comment, so a new answer replaces the old one.
-func SaveAnswer(ctx context.Context, conn *pgx.Conn, commentID, label, questionHash string) error {
-	_, err := conn.Exec(ctx, `
+func SaveAnswer(ctx context.Context, db DB, commentID, label, questionHash string) error {
+	_, err := db.Exec(ctx, `
 		INSERT INTO comment_answers (comment_id, label, question_hash)
 		VALUES ($1, $2, $3)
 		ON CONFLICT (comment_id) DO UPDATE

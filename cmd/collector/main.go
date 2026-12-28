@@ -1,6 +1,7 @@
-// Command collector finds active projects on GitHub, saves their open "good
-// first issues", rechecks saved issues that the search did not return, looks for
-// pull requests that solve them, and reads the comments of issues that changed.
+// Command collector keeps the issues of every active project on GitHub up to
+// date. Once a day it finds the projects. Each run checks as many of them as it can
+// in two hours, starting with the ones that waited longest, and the next run carries
+// on from there.
 package main
 
 import (
@@ -15,30 +16,34 @@ import (
 	"github.com/hemantnagar123/first-pr-finder/internal/config"
 	"github.com/hemantnagar123/first-pr-finder/internal/db"
 	"github.com/hemantnagar123/first-pr-finder/internal/github"
-	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// The rule for which projects we follow.
+// The rule for which projects we follow, in every language. A language that is
+// new to the site is tested before it goes into the menu in web/index.html.
 const (
-	maxDaysQuiet  = 30  // days since the last push
-	reposPerGroup = 100 // for each language
+	minStars     = 50
+	maxDaysQuiet = 30 // days since the last push
+)
+
+const (
+	// maxRun keeps four runs a day within the free plan of our database, which
+	// is on for about 400 hours a month.
+	maxRun = 2 * time.Hour
+
+	// Finding all projects takes about 12 minutes, so not every run does it.
+	searchEvery = 20 * time.Hour
+
+	reposPerTurn = 50
+
+	// After this many projects fail one after another, something is wrong with
+	// more than the projects.
+	maxFailures = 5
 )
 
 // The model that reads what the word rules do not understand. Its instructions
 // were tested with this one.
 const modelName = "gemma4:e4b"
-
-// A new language is tested before visitors can choose it. Once it passes, add
-// it to the menu in web/index.html.
-var languages = []string{"Go", "Python"}
-
-// starGroups splits projects by size. Without this, big projects fill the
-// list, because they are pushed to all day.
-var starGroups = []struct{ name, stars string }{
-	{"small", "50..499"},
-	{"medium", "500..4999"},
-	{"large", ">=5000"},
-}
 
 func main() {
 	log.SetFlags(0)
@@ -60,154 +65,247 @@ func run(ctx context.Context) error {
 		return err
 	}
 
-	conn, err := pgx.Connect(ctx, dbURL)
+	pool, err := pgxpool.New(ctx, dbURL)
 	if err != nil {
 		return fmt.Errorf("connect to database: %w", err)
 	}
-	defer conn.Close(ctx)
+	defer pool.Close()
 
 	// Without an address, only the word rules read the comments.
 	var model *claim.Model
 	if url := config.Optional("OLLAMA_URL"); url != "" {
 		model = &claim.Model{URL: url, Name: modelName}
 	}
-	return collect(ctx, conn, github.New(token), model)
+	c := &collector{db: pool, gh: github.New(token), model: model}
+	return c.collect(ctx)
 }
 
-func collect(ctx context.Context, conn *pgx.Conn, gh *github.Client, model *claim.Model) error {
-	// Postgres keeps microseconds. Go's clock can be finer, so cut it down to
-	// make the saved time and this one compare as equal.
-	started := time.Now().Truncate(time.Microsecond)
+type collector struct {
+	db    db.DB
+	gh    *github.Client
+	model *claim.Model // nil if there is none
+}
 
-	// Step 1: find projects that pass our rule, and save their issues.
-	for _, language := range languages {
-		for _, group := range starGroups {
-			search := projectSearch(language, group.stars, started)
-			issues, err := gh.SearchRepoIssues(ctx, search, reposPerGroup)
-			if err != nil {
-				return err
-			}
-			if err := db.SaveIssues(ctx, conn, issues, started); err != nil {
-				return err
-			}
-			fmt.Printf("search: saved %d open issues from %s %s projects\n", len(issues), group.name, language)
-		}
+func (c *collector) collect(ctx context.Context) error {
+	started := now()
+	work, cancel := context.WithTimeout(ctx, maxRun)
+	defer cancel()
+
+	// If the search fails, the projects from the last one still get their turn.
+	workErr := errors.Join(c.findRepos(work, started), c.checkRepos(work, started))
+	if errors.Is(work.Err(), context.DeadlineExceeded) {
+		fmt.Println("time is up, the next run carries on from here")
+		workErr = nil
 	}
 
-	// Step 2: missing from the search does not mean closed, so ask GitHub
-	// about every open issue that step 1 did not touch.
-	ids, err := db.UncheckedOpenIssues(ctx, conn, started)
-	if err != nil {
-		return fmt.Errorf("find issues to recheck: %w", err)
-	}
-	found, missing, err := gh.IssuesByID(ctx, ids)
-	if err != nil {
-		return err
-	}
-	if err := db.SaveIssues(ctx, conn, found, started); err != nil {
-		return err
-	}
-	if err := db.MarkGone(ctx, conn, missing, started); err != nil {
-		return fmt.Errorf("mark missing issues: %w", err)
-	}
-
-	closed := 0
-	for _, issue := range found {
-		if issue.State != "OPEN" {
-			closed++
-		}
-	}
-	fmt.Printf("recheck: asked about %d, now closed %d, gone %d\n", len(ids), closed, len(missing))
-
-	// Steps 3 and 4: work out who is working on each issue. The comments do not
-	// depend on the pull requests, so one may fail without stopping the other.
-	workErr := errors.Join(findPulls(ctx, conn, gh), readComments(ctx, conn, gh, model))
-
-	// Step 5: remember what the site says now. If a step above stopped halfway,
-	// the site still shows what it saved, so this must run too.
-	changed, err := db.SaveHistory(ctx, conn)
+	// Some answers change only because time passes, such as an old claim that
+	// runs out. If the work stopped halfway, the site shows what it saved, so
+	// this must run too.
+	changed, err := db.SaveHistory(ctx, c.db, nil)
 	if err != nil {
 		return errors.Join(workErr, fmt.Errorf("save history: %w", err))
 	}
-	fmt.Printf("history: %d answers are new or changed\n", changed)
+	fmt.Printf("history: %d more answers are new or changed\n", changed)
 	return workErr
 }
 
+// findRepos saves every project that passes our rule, about once a day.
+func (c *collector) findRepos(ctx context.Context, started time.Time) error {
+	last, err := db.LastSearch(ctx, c.db)
+	if err != nil {
+		return fmt.Errorf("look up the last search: %w", err)
+	}
+	if last != nil && started.Sub(*last) < searchEvery {
+		return nil
+	}
+
+	since := started.UTC().AddDate(0, 0, -maxDaysQuiet).Format(time.DateOnly)
+	repos, err := c.gh.FindRepos(ctx, "good-first-issues:>0 archived:false pushed:>="+since, minStars)
+	if err != nil {
+		return err
+	}
+	if err := db.SaveFound(ctx, c.db, repos, started); err != nil {
+		return fmt.Errorf("save projects: %w", err)
+	}
+	fmt.Printf("search: found %d projects\n", len(repos))
+	return nil
+}
+
+// checkRepos gives projects their turn until every one had it, or until ctx ends.
+func (c *collector) checkRepos(ctx context.Context, started time.Time) error {
+	done, failures := 0, 0
+	for {
+		repos, err := db.NextRepos(ctx, c.db, started, reposPerTurn)
+		if err != nil {
+			return fmt.Errorf("get the next projects: %w", err)
+		}
+		if len(repos) == 0 {
+			return nil
+		}
+
+		if err := c.checkTogether(ctx, repos); err != nil {
+			if ctx.Err() != nil {
+				return err
+			}
+			// Try them one by one, so that one odd project does not hold up the
+			// others.
+			fmt.Printf("%v\ntrying these %d projects one by one\n", err, len(repos))
+			for _, repo := range repos {
+				err := c.checkTogether(ctx, []db.QueuedRepo{repo})
+				if err == nil {
+					failures = 0
+					continue
+				}
+				if ctx.Err() != nil {
+					return err
+				}
+				if failures++; failures == maxFailures {
+					return fmt.Errorf("%d projects failed one after another: %w", failures, err)
+				}
+				fmt.Printf("skipped %s: %v\n", repo.FullName, err)
+				if err := db.SkipTurn(ctx, c.db, repo.ID, now()); err != nil {
+					return fmt.Errorf("skip %s: %w", repo.FullName, err)
+				}
+			}
+		}
+		done += len(repos)
+		fmt.Printf("%s: %d projects had their turn\n", time.Since(started).Round(time.Second), done)
+	}
+}
+
+// checkTogether brings a few projects up to date, from their issues to our
+// answers. It saves as it goes, so if it stops, the next try carries on.
+func (c *collector) checkTogether(ctx context.Context, repos []db.QueuedRepo) error {
+	looked := now()
+	var ids []int64
+	var githubIDs []string
+	for _, repo := range repos {
+		ids = append(ids, repo.ID)
+		githubIDs = append(githubIDs, repo.GitHubID)
+	}
+
+	for batch := range slices.Chunk(githubIDs, github.ReposPerIssueCall) {
+		issues, err := c.gh.RepoIssues(ctx, batch)
+		if err != nil {
+			return err
+		}
+		if err := db.SaveIssues(ctx, c.db, issues, looked); err != nil {
+			return err
+		}
+	}
+	if err := c.recheck(ctx, ids, looked); err != nil {
+		return err
+	}
+	if err := c.findPulls(ctx, ids); err != nil {
+		return err
+	}
+	if err := c.readComments(ctx, ids); err != nil {
+		return err
+	}
+	if _, err := db.SaveHistory(ctx, c.db, ids); err != nil {
+		return fmt.Errorf("save history: %w", err)
+	}
+	if err := db.EndTurn(ctx, c.db, ids, looked); err != nil {
+		return fmt.Errorf("end the turn: %w", err)
+	}
+	return nil
+}
+
+// recheck asks GitHub about saved open issues that did not come with their
+// project. That does not mean they are closed: some only lost their label.
+func (c *collector) recheck(ctx context.Context, repoIDs []int64, looked time.Time) error {
+	ids, err := db.UncheckedOpenIssues(ctx, c.db, repoIDs, looked)
+	if err != nil {
+		return fmt.Errorf("find issues to recheck: %w", err)
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	found, missing, err := c.gh.IssuesByID(ctx, ids)
+	if err != nil {
+		return err
+	}
+	if err := db.SaveIssues(ctx, c.db, found, looked); err != nil {
+		return err
+	}
+	if err := db.MarkGone(ctx, c.db, missing, looked); err != nil {
+		return fmt.Errorf("mark missing issues: %w", err)
+	}
+	return nil
+}
+
+// now cuts the time to what Postgres can keep, so that a saved time and this one
+// compare as equal.
+func now() time.Time { return time.Now().Truncate(time.Microsecond) }
+
 // findPulls looks for open pull requests that promise to solve an issue but
 // that GitHub did not link to it.
-func findPulls(ctx context.Context, conn *pgx.Conn, gh *github.Client) error {
-	issues, err := db.UnlinkedIssues(ctx, conn)
+func (c *collector) findPulls(ctx context.Context, repoIDs []int64) error {
+	issues, err := db.UnlinkedIssues(ctx, c.db, repoIDs)
 	if err != nil {
 		return fmt.Errorf("find issues without a pull request: %w", err)
 	}
 
-	found := 0
 	for batch := range slices.Chunk(issues, github.IssuesPerPullSearch) {
 		var refs []github.IssueRef
 		for _, issue := range batch {
 			refs = append(refs, issue.Ref())
 		}
-		pullsAt, err := gh.PromisedPullsAt(ctx, refs)
+		pulls, err := c.gh.PromisedPulls(ctx, refs)
 		if err != nil {
 			return err
 		}
-		if err := db.SavePromisedPulls(ctx, conn, batch, pullsAt); err != nil {
+		if err := db.SavePromisedPulls(ctx, c.db, batch, pulls); err != nil {
 			return fmt.Errorf("save pull requests: %w", err)
 		}
-		for _, at := range pullsAt {
-			if at != nil {
-				found++
-			}
-		}
 	}
-	fmt.Printf("pull requests: found %d more for %d issues\n", found, len(issues))
 	return nil
 }
 
 // readComments saves as it goes, so if it stops, the next run carries on.
-func readComments(ctx context.Context, conn *pgx.Conn, gh *github.Client, model *claim.Model) error {
-	reader := claim.Reader(model)
-	unread, err := db.UnreadIssues(ctx, conn, reader)
+func (c *collector) readComments(ctx context.Context, repoIDs []int64) error {
+	reader := claim.Reader(c.model)
+	unread, err := db.UnreadIssues(ctx, c.db, repoIDs, reader)
 	if err != nil {
 		return fmt.Errorf("find issues to read: %w", err)
 	}
 
-	done, asked := 0, 0
 	for batch := range slices.Chunk(unread, github.IssuesPerCommentCall) {
 		var ids []string
 		for _, issue := range batch {
 			ids = append(ids, issue.GitHubID)
 		}
-		comments, err := gh.Comments(ctx, ids)
+		comments, err := c.gh.Comments(ctx, ids)
 		if err != nil {
 			return err
 		}
-		answers, n, err := askModel(ctx, conn, model, comments)
-		asked += n
+		answers, err := c.askModel(ctx, comments)
 		if err != nil {
 			return err
 		}
+
+		var read []db.UnreadIssue
+		var claims []claim.Claims
 		for _, issue := range batch {
-			thread, found := comments[issue.GitHubID]
-			if !found {
-				continue // deleted a moment ago; the next recheck will notice
+			// If it is not there, it was deleted a moment ago, and the next
+			// recheck will notice.
+			if thread, found := comments[issue.GitHubID]; found {
+				read = append(read, issue)
+				claims = append(claims, claim.Replay(thread, answers))
 			}
-			if err := db.SaveClaims(ctx, conn, issue, claim.Replay(thread, answers), reader); err != nil {
-				return fmt.Errorf("save claims of %s: %w", issue.GitHubID, err)
-			}
-			done++
+		}
+		if err := db.SaveClaims(ctx, c.db, read, claims, reader); err != nil {
+			return fmt.Errorf("save claims: %w", err)
 		}
 	}
-	fmt.Printf("comments: read %d of %d issues, asked the model about %d comments\n", done, len(unread), asked)
 	return nil
 }
 
 // askModel returns the model's labels by comment ID, for the comments that need
-// it, and how many it had to ask for. It saves each answer at once, so if it
-// stops, the next run carries on.
-func askModel(ctx context.Context, conn *pgx.Conn, model *claim.Model, threads map[string][]github.Comment) (map[string]string, int, error) {
-	if model == nil {
-		return nil, 0, nil
+// it. It saves each answer at once, so if it stops, the next run carries on.
+func (c *collector) askModel(ctx context.Context, threads map[string][]github.Comment) (map[string]string, error) {
+	if c.model == nil {
+		return nil, nil
 	}
 	now := time.Now()
 	var need []github.Comment
@@ -216,49 +314,39 @@ func askModel(ctx context.Context, conn *pgx.Conn, model *claim.Model, threads m
 		for _, comment := range thread {
 			if claim.NeedsModel(comment, now) {
 				need = append(need, comment)
-				hashes[comment.ID] = model.Hash(comment.Body, github.OnTeam(comment.AuthorAssociation))
+				hashes[comment.ID] = c.model.Hash(comment.Body, github.OnTeam(comment.AuthorAssociation))
 			}
 		}
 	}
-	answers, err := db.Answers(ctx, conn, hashes)
+	answers, err := db.Answers(ctx, c.db, hashes)
 	if err != nil {
-		return nil, 0, fmt.Errorf("get saved answers: %w", err)
+		return nil, fmt.Errorf("get saved answers: %w", err)
 	}
 
-	asked := 0
 	for _, comment := range need {
 		if _, saved := answers[comment.ID]; saved {
 			continue
 		}
-		asked++
-		label, err := readOne(ctx, model, comment)
+		label, err := c.readOne(ctx, comment)
 		if errors.Is(err, claim.ErrUnreadable) {
 			// One odd answer must not stop everything, so the word rules decide.
 			fmt.Printf("comment %s: %v\n", comment.ID, err)
 			continue
 		}
 		if err != nil {
-			return nil, asked, err
+			return nil, err
 		}
-		if err := db.SaveAnswer(ctx, conn, comment.ID, label, hashes[comment.ID]); err != nil {
-			return nil, asked, fmt.Errorf("save answer for %s: %w", comment.ID, err)
+		if err := db.SaveAnswer(ctx, c.db, comment.ID, label, hashes[comment.ID]); err != nil {
+			return nil, fmt.Errorf("save answer for %s: %w", comment.ID, err)
 		}
 		answers[comment.ID] = label
 	}
-	return answers, asked, nil
+	return answers, nil
 }
 
 // readOne allows five minutes, because the first question also loads the model.
-func readOne(ctx context.Context, model *claim.Model, comment github.Comment) (string, error) {
+func (c *collector) readOne(ctx context.Context, comment github.Comment) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	return model.Read(ctx, comment.Body, github.OnTeam(comment.AuthorAssociation))
-}
-
-// projectSearch writes our rule in GitHub's search language.
-func projectSearch(language, stars string, now time.Time) string {
-	since := now.UTC().AddDate(0, 0, -maxDaysQuiet).Format(time.DateOnly)
-	return fmt.Sprintf(
-		"language:%s stars:%s pushed:>=%s good-first-issues:>0 archived:false sort:updated-desc",
-		language, stars, since)
+	return c.model.Read(ctx, comment.Body, github.OnTeam(comment.AuthorAssociation))
 }

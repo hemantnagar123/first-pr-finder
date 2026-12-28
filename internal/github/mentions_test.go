@@ -46,7 +46,7 @@ func TestPromises(t *testing.T) {
 	}
 }
 
-func TestPromisedPullsAt(t *testing.T) {
+func TestPromisedPulls(t *testing.T) {
 	var asked string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
@@ -68,17 +68,20 @@ func TestPromisedPullsAt(t *testing.T) {
 	client := New("token")
 	client.URL = server.URL
 
-	got, err := client.PromisedPullsAt(context.Background(), []IssueRef{{"a/b", 5}, {"a/b", 6}, {"a/c", 7}, {"a/c", 8}})
+	got, err := client.PromisedPulls(context.Background(), []IssueRef{{"a/b", 5}, {"a/b", 6}, {"a/c", 7}, {"a/c", 8}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i, want := range []string{"2026-03-01", "", "", "2026-04-01"} {
-		day := ""
-		if got[i] != nil {
-			day = got[i].Format(time.DateOnly)
+	day := func(at *time.Time) string {
+		if at == nil {
+			return "none"
 		}
-		if day != want {
-			t.Errorf("issue %d: got %q, want %q", i, day, want)
+		return at.Format(time.DateOnly)
+	}
+	want := []string{"2026-01-01 2026-03-01", "none none", "none none", "2026-04-01 2026-04-01"}
+	for i, dates := range got {
+		if got := day(dates.Opened) + " " + day(dates.LastCode); got != want[i] {
+			t.Errorf("issue %d: got %q, want %q", i, got, want[i])
 		}
 	}
 	for _, want := range []string{

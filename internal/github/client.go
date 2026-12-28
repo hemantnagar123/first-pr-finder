@@ -2,12 +2,11 @@
 package github
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
+	"slices"
 	"time"
 )
 
@@ -40,16 +39,16 @@ type Issue struct {
 	Repository Repo
 }
 
-// OpenPullAt says when the open pull requests that will close this issue last
-// got new code. It returns nil if there are none.
-func (i Issue) OpenPullAt() *time.Time {
+// OpenPulls returns the dates of the open pull requests that will close this
+// issue.
+func (i Issue) OpenPulls() PullDates {
 	var open []IssuePull
 	for _, pull := range i.LinkedPRs.Nodes {
 		if pull.State == "OPEN" {
 			open = append(open, pull)
 		}
 	}
-	return lastCode(open)
+	return datesOf(open)
 }
 
 // IssuePull is a pull request that may solve an issue.
@@ -63,26 +62,38 @@ type IssuePull struct {
 	}
 }
 
-// lastCode says when any of the pull requests last got new code. Opening one
-// counts too. It returns nil if there are none.
-func lastCode(pulls []IssuePull) *time.Time {
-	var last *time.Time
+// PullDates sums up the open pull requests of one issue. Both dates are nil if
+// there are none.
+type PullDates struct {
+	Opened   *time.Time // the oldest one
+	LastCode *time.Time // the newest code in any of them; opening one counts too
+}
+
+// Open says whether there is an open pull request.
+func (d PullDates) Open() bool { return d.Opened != nil }
+
+func datesOf(pulls []IssuePull) PullDates {
+	var dates PullDates
 	for _, pull := range pulls {
-		at := pull.CreatedAt
-		if pull.HeadRef != nil && pull.HeadRef.Target.CommittedDate.After(at) {
-			at = pull.HeadRef.Target.CommittedDate
+		opened, code := pull.CreatedAt, pull.CreatedAt
+		if pull.HeadRef != nil && pull.HeadRef.Target.CommittedDate.After(code) {
+			code = pull.HeadRef.Target.CommittedDate
 		}
-		if last == nil || at.After(*last) {
-			last = &at
+		if dates.Opened == nil || opened.Before(*dates.Opened) {
+			dates.Opened = &opened
+		}
+		if dates.LastCode == nil || code.After(*dates.LastCode) {
+			dates.LastCode = &code
 		}
 	}
-	return last
+	return dates
 }
 
 type Client struct {
 	URL   string
 	token string
 	http  *http.Client
+	limit limit
 }
 
 func New(token string) *Client {
@@ -107,70 +118,78 @@ const (
 	issuePullFields = `createdAt headRef { target { ... on Commit { committedDate } } }`
 )
 
-// reposPerCall is kept low because every project brings its issues along,
-// and GitHub gives up on answers that take too long to build.
-const reposPerCall = 10
+const (
+	// ReposPerIssueCall is kept low because every project brings its issues
+	// along, and GitHub gives up on answers that take too long to build.
+	ReposPerIssueCall = 10
 
-const searchQuery = `
-query($q: String!, $first: Int!, $after: String) {
-  search(type: REPOSITORY, query: $q, first: $first, after: $after) {
-    pageInfo { hasNextPage endCursor }
-    nodes {
-      ... on Repository {
-        ` + repoFields + `
-        issues(
-          first: 100, states: OPEN,
-          labels: ["good first issue", "good-first-issue"],
-          orderBy: {field: CREATED_AT, direction: DESC}
-        ) {
-          nodes { ` + issueFields + ` }
-        }
+	// GitHub charges for the issues we ask for, not for the ones it sends. Most
+	// projects have fewer than firstIssues, so the rest get a second call.
+	firstIssues = 30
+	maxIssues   = 100 // for each project
+)
+
+const repoIssuesQuery = `
+query($ids: [ID!]!, $first: Int!, $after: String) {
+  nodes(ids: $ids) {
+    ... on Repository {
+      ` + repoFields + `
+      issues(
+        first: $first, after: $after, states: OPEN,
+        labels: ["good first issue", "good-first-issue"],
+        orderBy: {field: CREATED_AT, direction: DESC}
+      ) {
+        pageInfo { hasNextPage endCursor }
+        nodes { ` + issueFields + ` }
       }
     }
   }
 }`
 
-// SearchRepoIssues finds up to limit projects that match a GitHub search, and
-// returns the open good first issues of each one (the newest 100 at most).
-func (c *Client) SearchRepoIssues(ctx context.Context, search string, limit int) ([]Issue, error) {
+type repoIssues struct {
+	Repo
+	Issues struct {
+		PageInfo pageInfo
+		Nodes    []Issue
+	}
+}
+
+// RepoIssues returns the open good first issues of up to ReposPerIssueCall
+// projects, by the projects' GitHub IDs (the newest 100 of each at most). It
+// leaves out projects that GitHub no longer shows.
+func (c *Client) RepoIssues(ctx context.Context, ids []string) ([]Issue, error) {
+	repos, err := c.repoIssues(ctx, ids, firstIssues, nil)
+	if err != nil {
+		return nil, err
+	}
+	for _, repo := range repos {
+		if page := repo.Issues.PageInfo; page.HasNextPage {
+			rest, err := c.repoIssues(ctx, []string{repo.ID}, maxIssues-firstIssues, &page.EndCursor)
+			if err != nil {
+				return nil, err
+			}
+			repos = append(repos, rest...)
+		}
+	}
+
 	var issues []Issue
-	var after *string // nil asks for the first page
-	for seen := 0; seen < limit; {
-		var data struct {
-			Search struct {
-				PageInfo struct {
-					HasNextPage bool
-					EndCursor   string
-				}
-				Nodes []struct {
-					Repo
-					Issues struct{ Nodes []Issue }
-				}
-			}
+	for _, repo := range repos {
+		for _, issue := range repo.Issues.Nodes {
+			issue.Repository = repo.Repo
+			issues = append(issues, issue)
 		}
-		_, err := c.do(ctx, searchQuery, map[string]any{
-			"q":     search,
-			"first": min(limit-seen, reposPerCall),
-			"after": after,
-		}, &data)
-		if err != nil {
-			return nil, fmt.Errorf("search projects: %w", err)
-		}
-
-		for _, repo := range data.Search.Nodes {
-			for _, issue := range repo.Issues.Nodes {
-				issue.Repository = repo.Repo
-				issues = append(issues, issue)
-			}
-		}
-
-		seen += len(data.Search.Nodes)
-		if !data.Search.PageInfo.HasNextPage || len(data.Search.Nodes) == 0 {
-			break
-		}
-		after = &data.Search.PageInfo.EndCursor
 	}
 	return issues, nil
+}
+
+// repoIssues gets one page. A nil after asks for the first page.
+func (c *Client) repoIssues(ctx context.Context, ids []string, first int, after *string) ([]*repoIssues, error) {
+	var data struct{ Nodes []*repoIssues }
+	_, err := c.do(ctx, repoIssuesQuery, map[string]any{"ids": ids, "first": first, "after": after}, &data)
+	if err != nil {
+		return nil, fmt.Errorf("get issues of projects: %w", err)
+	}
+	return slices.DeleteFunc(data.Nodes, func(r *repoIssues) bool { return r == nil || r.ID == "" }), nil
 }
 
 const lookupQuery = `
@@ -219,22 +238,16 @@ func (c *Client) do(ctx context.Context, query string, vars map[string]any, data
 	if err != nil {
 		return false, err
 	}
-	res, err := c.send(ctx, body)
-	if err != nil {
-		return false, err
-	}
-	defer res.Body.Close()
-
-	if res.StatusCode != http.StatusOK {
-		msg, _ := io.ReadAll(io.LimitReader(res.Body, 500))
-		return false, fmt.Errorf("GitHub answered %s: %s", res.Status, msg)
-	}
 
 	var answer struct {
 		Data   json.RawMessage
 		Errors []struct{ Type, Message string }
 	}
-	if err := json.NewDecoder(res.Body).Decode(&answer); err != nil {
+	reply, err := c.send(ctx, body)
+	if err != nil {
+		return false, err
+	}
+	if err := json.Unmarshal(reply, &answer); err != nil {
 		return false, fmt.Errorf("read GitHub's answer: %w", err)
 	}
 
@@ -249,34 +262,4 @@ func (c *Client) do(ctx context.Context, query string, vars map[string]any, data
 		return false, fmt.Errorf("read GitHub's data: %w", err)
 	}
 	return notFound, nil
-}
-
-// send posts a query. GitHub sometimes answers 502, 503 or 504 when it is busy
-// or a query took too long, so those get two more tries.
-func (c *Client) send(ctx context.Context, body []byte) (*http.Response, error) {
-	for try := 1; ; try++ {
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.URL, bytes.NewReader(body))
-		if err != nil {
-			return nil, err
-		}
-		req.Header.Set("Authorization", "Bearer "+c.token)
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("User-Agent", "first-pr-finder")
-
-		res, err := c.http.Do(req)
-		if err != nil {
-			return nil, err
-		}
-		busy := res.StatusCode >= 502 && res.StatusCode <= 504
-		if !busy || try == 3 {
-			return res, nil
-		}
-		res.Body.Close()
-
-		select {
-		case <-time.After(time.Duration(try) * 3 * time.Second):
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
-	}
 }

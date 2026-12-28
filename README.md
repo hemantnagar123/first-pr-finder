@@ -2,10 +2,11 @@
 
 Finds open-source issues that are really free to work on, in projects that reply to newcomers. Work in progress.
 
-- **Collector:** reads beginner issues, labels and comments from Go and Python projects through GitHub's GraphQL API.
+- **Collector:** finds every active project with beginner issues, in all languages, and reads the issues and comments through GitHub's GraphQL API. The projects wait in a queue: each run checks the ones that waited longest, and slows down when GitHub's hourly limit is nearly used up. The site shows a language only after its answers were tested.
 - **Project ratings:** measures how quickly a project replies to pull requests from outsiders, and how many it merges.
 - **Free, Maybe taken or Taken:** replays the comments of an issue from oldest to newest and tracks who asked for it and who was given it. It also searches open pull requests for words like "Fixes #123", because GitHub links only some of them. If a pull request got no new code for 6 months, the issue is Maybe taken instead of Taken.
 - **Unclear comments:** word rules read most comments. `gemma4:e4b`, a small open model, reads the recent ones the rules do not understand.
+- **Wrong answers:** the collector remembers every answer it gave. An issue called Free counts as wrong if someone had claimed it, or opened a pull request for it, before that. `go run ./cmd/report` shows the numbers for each language.
 - **Website:** one page of plain HTML, CSS and JavaScript, served by the same Go program as the API.
 - **Schedule:** GitHub Actions refreshes the data every 6 hours.
 

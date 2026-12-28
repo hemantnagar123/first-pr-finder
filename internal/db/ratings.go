@@ -15,8 +15,8 @@ type RepoName struct {
 
 // ReposToMeasure returns projects with open issues that were never measured,
 // or not since the given time. Never measured ones come first.
-func ReposToMeasure(ctx context.Context, conn *pgx.Conn, since time.Time) ([]RepoName, error) {
-	rows, err := conn.Query(ctx, `
+func ReposToMeasure(ctx context.Context, db DB, since time.Time) ([]RepoName, error) {
+	rows, err := db.Query(ctx, `
 		SELECT id, full_name
 		FROM repos
 		WHERE (measured_at IS NULL OR measured_at < $1)
@@ -28,8 +28,8 @@ func ReposToMeasure(ctx context.Context, conn *pgx.Conn, since time.Time) ([]Rep
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[RepoName])
 }
 
-func SaveStats(ctx context.Context, conn *pgx.Conn, repoID int64, stats rating.Stats) error {
-	_, err := conn.Exec(ctx, `
+func SaveStats(ctx context.Context, db DB, repoID int64, stats rating.Stats) error {
+	_, err := db.Exec(ctx, `
 		UPDATE repos
 		SET outsider_prs = $2, outsider_merged = $3, reply_hours = $4, bot_first_prs = $5, measured_at = now()
 		WHERE id = $1`,
