@@ -21,6 +21,10 @@ const (
 	maxPage      = 1000
 	maxSearch    = 100 // letters
 	queryTimeout = 10 * time.Second
+
+	// defaultLanguage is what the website shows, because it does not ask for a
+	// language yet. Other languages may still be in testing.
+	defaultLanguage = "Go"
 )
 
 // Lister returns one page of issues.
@@ -122,6 +126,9 @@ func parseFilter(query url.Values) (db.Filter, error) {
 		Search:   strings.TrimSpace(query.Get("q")),
 		Language: strings.TrimSpace(query.Get("lang")),
 		Page:     1,
+	}
+	if filter.Language == "" {
+		filter.Language = defaultLanguage
 	}
 	for _, text := range []string{filter.Search, filter.Language} {
 		if len([]rune(text)) > maxSearch {

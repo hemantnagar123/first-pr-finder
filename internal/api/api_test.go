@@ -17,10 +17,11 @@ func TestListIssues(t *testing.T) {
 		status        int
 		want          db.Filter // checked when the status is 200
 	}{
-		{"no filters", "/api/issues", 200, db.Filter{Page: 1}},
+		{"no filters", "/api/issues", 200, db.Filter{Language: "Go", Page: 1}},
 		{"all filters", "/api/issues?q=+docs+&lang=go&taken=true&page=3", 200,
 			db.Filter{Search: "docs", Language: "go", Taken: true, Page: 3}},
-		{"empty filters", "/api/issues?q=&lang=&taken=&page=", 200, db.Filter{Page: 1}},
+		{"another language", "/api/issues?lang=python", 200, db.Filter{Language: "python", Page: 1}},
+		{"empty filters", "/api/issues?q=&lang=&taken=&page=", 200, db.Filter{Language: "Go", Page: 1}},
 		{"page zero", "/api/issues?page=0", 400, db.Filter{}},
 		{"page too high", "/api/issues?page=1001", 400, db.Filter{}},
 		{"page not a number", "/api/issues?page=two", 400, db.Filter{}},

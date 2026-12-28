@@ -28,7 +28,9 @@ const (
 // were tested with this one.
 const modelName = "gemma4:e4b"
 
-var languages = []string{"Go"}
+// The website shows only defaultLanguage in internal/api, so a new language can
+// be tested here first.
+var languages = []string{"Go", "Python"}
 
 // starGroups splits projects by size. Without this, big projects fill the
 // list, because they are pushed to all day.
