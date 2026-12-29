@@ -14,19 +14,19 @@ const migrateLock = 20261228
 
 // Migrate runs every .sql file that this database has not run yet, in name
 // order, and returns the names of the files it ran.
+//
+// The website and the collector may both start this at the same time, so every
+// change takes a lock first. The lock belongs to a transaction and not to the
+// connection, because Neon's pooler may switch connections between transactions.
 func Migrate(ctx context.Context, conn *pgx.Conn, files fs.FS) ([]string, error) {
-	// The website and the collector may both start this at the same time, so
-	// the second one waits here until the first is done.
-	if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock($1)`, migrateLock); err != nil {
-		return nil, fmt.Errorf("wait for other migrations: %w", err)
-	}
-	defer conn.Exec(ctx, `SELECT pg_advisory_unlock($1)`, migrateLock)
-
-	_, err := conn.Exec(ctx, `
-		CREATE TABLE IF NOT EXISTS schema_migrations (
-			name   TEXT PRIMARY KEY,
-			ran_at TIMESTAMPTZ NOT NULL DEFAULT now()
-		)`)
+	err := locked(ctx, conn, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `
+			CREATE TABLE IF NOT EXISTS schema_migrations (
+				name   TEXT PRIMARY KEY,
+				ran_at TIMESTAMPTZ NOT NULL DEFAULT now()
+			)`)
+		return err
+	})
 	if err != nil {
 		return nil, fmt.Errorf("create schema_migrations: %w", err)
 	}
@@ -38,44 +38,51 @@ func Migrate(ctx context.Context, conn *pgx.Conn, files fs.FS) ([]string, error)
 
 	var ran []string
 	for _, name := range names {
-		var done bool
-		err := conn.QueryRow(ctx,
-			`SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE name = $1)`, name,
-		).Scan(&done)
+		didRun, err := runFile(ctx, conn, files, name)
 		if err != nil {
-			return ran, fmt.Errorf("check %s: %w", name, err)
-		}
-		if done {
-			continue
-		}
-
-		if err := runFile(ctx, conn, files, name); err != nil {
 			return ran, fmt.Errorf("run %s: %w", name, err)
 		}
-		ran = append(ran, name)
+		if didRun {
+			ran = append(ran, name)
+		}
 	}
 	return ran, nil
 }
 
-// runFile runs one file and records its name in a single transaction, so the
-// database keeps both or neither.
-func runFile(ctx context.Context, conn *pgx.Conn, files fs.FS, name string) error {
+// runFile runs one file, unless this database already ran it. It records the
+// file's name in the same transaction, so the database keeps both or neither.
+func runFile(ctx context.Context, conn *pgx.Conn, files fs.FS, name string) (ran bool, err error) {
 	sql, err := fs.ReadFile(files, name)
 	if err != nil {
-		return err
+		return false, err
 	}
+	err = locked(ctx, conn, func(tx pgx.Tx) error {
+		// Look only now that we have the lock: another program may have run it
+		// while we waited.
+		var done bool
+		err := tx.QueryRow(ctx,
+			`SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE name = $1)`, name,
+		).Scan(&done)
+		if err != nil || done {
+			return err
+		}
+		if _, err := tx.Exec(ctx, string(sql)); err != nil {
+			return err
+		}
+		ran = true
+		_, err = tx.Exec(ctx, `INSERT INTO schema_migrations (name) VALUES ($1)`, name)
+		return err
+	})
+	return ran && err == nil, err
+}
 
-	tx, err := conn.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback(ctx) // does nothing after a successful Commit
-
-	if _, err := tx.Exec(ctx, string(sql)); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(ctx, `INSERT INTO schema_migrations (name) VALUES ($1)`, name); err != nil {
-		return err
-	}
-	return tx.Commit(ctx)
+// locked calls change in a transaction that only one program at a time can be
+// in. Postgres releases the lock when the transaction ends, even after a crash.
+func locked(ctx context.Context, conn *pgx.Conn, change func(pgx.Tx) error) error {
+	return pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, migrateLock); err != nil {
+			return fmt.Errorf("wait for other migrations: %w", err)
+		}
+		return change(tx)
+	})
 }
