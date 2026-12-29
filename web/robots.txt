@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://first-pr-finder.onrender.com/sitemap.xml
