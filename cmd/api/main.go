@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/hemantnagar123/first-pr-finder/internal/api"
+	"github.com/hemantnagar123/first-pr-finder/internal/ask"
+	"github.com/hemantnagar123/first-pr-finder/internal/cloudflare"
 	"github.com/hemantnagar123/first-pr-finder/internal/config"
 	"github.com/hemantnagar123/first-pr-finder/internal/db"
 	"github.com/hemantnagar123/first-pr-finder/web"
@@ -49,11 +51,21 @@ func run() error {
 	list := func(ctx context.Context, filter db.Filter) ([]db.ListedIssue, error) {
 		return db.ListIssues(ctx, pool, filter)
 	}
+	asker := &ask.Service{DB: pool}
+	account, token := config.Optional("CLOUDFLARE_ACCOUNT_ID"), config.Optional("CLOUDFLARE_API_TOKEN")
+	if account != "" && token != "" {
+		asker.AI, asker.Secret = cloudflare.New(account, token), token
+	} else {
+		log.Print("no AI answers: the Cloudflare settings are missing")
+	}
+	// Render, our host, sets this. It is behind Cloudflare, and the laptop is not.
+	onRender := config.Optional("RENDER") == "true"
+
 	server := &http.Server{
 		Addr:              address(),
-		Handler:           api.Handler(list, web.Files),
+		Handler:           api.Handler(list, asker, web.Files, onRender),
 		ReadHeaderTimeout: 5 * time.Second,
-		WriteTimeout:      20 * time.Second,
+		WriteTimeout:      40 * time.Second, // an AI answer takes up to 25
 		IdleTimeout:       time.Minute,
 	}
 

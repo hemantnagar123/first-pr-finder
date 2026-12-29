@@ -22,7 +22,7 @@ h1 { font-size: clamp(1.75rem, 6vw, 2.5rem); line-height: 1.12; letter-spacing: 
 .menus { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: .75rem 1rem; margin-top: .75rem; }
 .checks { display: flex; flex-wrap: wrap; gap: 0 1.25rem; margin-top: .5rem; }
 label { font-size: .875rem; color: var(--soft); }
-input[type=search], select, button { font: inherit; color: inherit; min-height: 2.75rem;
+input[type=search], input[type=text], select, button { font: inherit; color: inherit; min-height: 2.75rem;
   border: 1px solid var(--soft); border-radius: 6px; background: var(--paper); padding: 0 .75rem; }
 input[type=search] { width: 100%; }
 button { background: var(--ink); color: var(--paper); border-color: var(--ink); padding: 0 1.1rem; cursor: pointer; }
@@ -43,5 +43,16 @@ ul { list-style: none; margin: 0; padding: 0; }
 .maybe .status { color: var(--maybe); }
 /* A taken issue is crossed off, like a line on a paper list. */
 .taken a.title { text-decoration: line-through; color: var(--soft); font-weight: 400; }
+.ask { background: none; color: var(--free); border: 0; padding: 0; font-size: .9375rem;
+  text-decoration: underline; text-underline-offset: .2em; }
+.issue form { border: 1px solid var(--line); border-radius: 6px; padding: .9rem 1rem 1rem; }
+.issue .line { display: flex; gap: .5rem; margin-top: .25rem; }
+input[type=text] { flex: 1; min-width: 0; }
+.issue .answer p { color: var(--ink); margin-top: .75rem; }
+.answer .text { white-space: pre-line; }
+.answer code { font: .875em ui-monospace, Consolas, monospace; background: var(--line);
+  border-radius: 3px; padding: .1em .3em; }
+.answer ol { margin: .6rem 0; padding-left: 1.5rem; font-size: .9375rem; overflow-wrap: anywhere; }
+.unchecked { color: var(--maybe); font-size: .875rem; }
 .pay { min-height: 4.5rem; margin: 1.75rem 0; } /* keeps the page still while the button loads */
 footer { margin-top: 3.5rem; color: var(--soft); font-size: .875rem; }

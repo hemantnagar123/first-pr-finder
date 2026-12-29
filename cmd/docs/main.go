@@ -27,7 +27,7 @@ const (
 	maxFailures = 5                // one after another
 
 	// Cloudflare gives us 10,000 neurons a day, and the answers for visitors need
-	// about 6,300. This many letters are about 500 neurons, and four runs fit in a
+	// about 2,400. This many letters are about 500 neurons, and four runs fit in a
 	// day: 3 letters are about a token, and a million tokens cost 1,075 neurons.
 	maxLetters = 1_400_000
 )
@@ -91,6 +91,10 @@ func readAll(ctx context.Context, pool *pgxpool.Pool, gh *github.Client) error {
 	dropped, err := db.DropDocs(ctx, pool, ids)
 	if err != nil {
 		return fmt.Errorf("drop old docs: %w", err)
+	}
+
+	if err := db.DropOldAnswers(ctx, pool); err != nil {
+		return fmt.Errorf("drop old answers: %w", err)
 	}
 
 	read, changed, failures := 0, 0, 0

@@ -55,3 +55,28 @@ func TestEmbed(t *testing.T) {
 		})
 	}
 }
+
+func TestAnswer(t *testing.T) {
+	for _, test := range []struct {
+		name, result, want string
+		cut, fails         bool
+	}{
+		{"fine", `{"choices": [{"message": {"content": "Run it [1]."}, "finish_reason": "stop"}]}`, "Run it [1].", false, false},
+		{"cut off", `{"choices": [{"message": {"content": "Run"}, "finish_reason": "length"}]}`, "Run", true, false},
+		{"empty", `{"choices": [{"message": {"content": null}, "finish_reason": "stop"}]}`, "", false, true},
+		{"no choice", `{"choices": []}`, "", false, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				io.WriteString(w, `{"success": true, "errors": [], "result": `+test.result+`}`)
+			}))
+			defer server.Close()
+			client := New("acc", "secret")
+			client.URL = server.URL
+			got, cut, err := client.Answer(t.Context(), "rules", "question")
+			if got != test.want || cut != test.cut || (err != nil) != test.fails {
+				t.Errorf("got %q, %v, %v", got, cut, err)
+			}
+		})
+	}
+}

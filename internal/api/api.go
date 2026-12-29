@@ -57,6 +57,7 @@ type project struct {
 	ReplyHours    *float64 `json:"reply_hours"`
 	MergedPercent *int     `json:"merged_percent"`
 	BotFirst      bool     `json:"bot_first"`
+	CanAsk        bool     `json:"can_ask"`
 }
 
 type issuePage struct {
@@ -67,10 +68,17 @@ type issuePage struct {
 }
 
 // Handler serves the API, and the website's files on every other address.
-func Handler(list Lister, website fs.FS) http.Handler {
+// BehindCloudflare says whether we can believe Cloudflare's headers.
+func Handler(list Lister, asker Asker, website fs.FS, behindCloudflare bool) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/issues", func(w http.ResponseWriter, r *http.Request) {
 		listIssues(w, r, list)
+	})
+	mux.HandleFunc("GET /api/answers-left", func(w http.ResponseWriter, r *http.Request) {
+		answersLeft(w, r, asker, behindCloudflare)
+	})
+	mux.HandleFunc("POST /api/questions", func(w http.ResponseWriter, r *http.Request) {
+		answerQuestion(w, r, asker, behindCloudflare)
 	})
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Write([]byte("ok"))
@@ -80,7 +88,8 @@ func Handler(list Lister, website fs.FS) http.Handler {
 		http.ServeFileFS(w, r, website, "support.html")
 	})
 	mux.Handle("GET /", http.FileServerFS(website))
-	return secure(mux)
+	// Other websites must not use up a visitor's answers.
+	return secure(http.NewCrossOriginProtection().Handler(mux))
 }
 
 // supportPolicy also lets in what Razorpay's payment button needs. Only the
@@ -135,7 +144,7 @@ func listIssues(w http.ResponseWriter, r *http.Request, list Lister) {
 			CreatedAt: i.CreatedAt, CheckedAt: i.CheckedAt,
 			Project: project{
 				Name: i.Project, Language: i.Language, Stars: i.Stars, Rating: i.Rating,
-				ReplyHours: i.ReplyHours, MergedPercent: i.MergedPercent, BotFirst: i.BotFirst,
+				ReplyHours: i.ReplyHours, MergedPercent: i.MergedPercent, BotFirst: i.BotFirst, CanAsk: i.CanAsk,
 			},
 		})
 	}
@@ -196,6 +205,7 @@ func parseFilter(query url.Values) (db.Filter, error) {
 
 func reply(w http.ResponseWriter, status int, body any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	if err := json.NewEncoder(w).Encode(body); err != nil {
 		log.Printf("send reply: %v", err)

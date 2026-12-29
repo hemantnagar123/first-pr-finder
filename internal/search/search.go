@@ -26,28 +26,35 @@ type Embedder interface {
 // the text alone often does not.
 func EmbeddingText(section db.Section) string { return section.Heading + "\n" + section.Text }
 
-// Find returns the best sections, the best one first. It searches by meaning,
+// Result holds the sections that fit a question, the best one first.
+type Result struct {
+	Sections  []db.Section
+	ByMeaning bool
+	Best      float64 // how similar the first section is, if we searched by meaning
+}
+
+// Find returns the best sections. It searches by meaning,
 // and by words if that is not possible: when the AI limit is used up, Cloudflare
 // has a problem, ai is nil, or the project's embeddings are not complete.
-func Find(ctx context.Context, conn db.DB, ai Embedder, repoID int64, question string) (sections []db.Section, byMeaning bool, err error) {
+func Find(ctx context.Context, conn db.DB, ai Embedder, repoID int64, question string) (Result, error) {
 	if ai != nil {
 		vector, err := embed(ctx, conn, ai, repoID, question)
 		if err != nil {
-			return nil, false, err
+			return Result{}, err
 		}
 		if vector != nil {
-			sections, err := db.SearchByMeaning(ctx, conn, repoID, cloudflare.EmbeddingModel, vector, maxSections)
+			sections, best, err := db.SearchByMeaning(ctx, conn, repoID, cloudflare.EmbeddingModel, vector, maxSections)
 			if err != nil {
-				return nil, false, fmt.Errorf("search by meaning: %w", err)
+				return Result{}, fmt.Errorf("search by meaning: %w", err)
 			}
-			return sections, true, nil
+			return Result{Sections: sections, ByMeaning: true, Best: best}, nil
 		}
 	}
-	sections, err = db.SearchByWords(ctx, conn, repoID, question, maxSections)
+	sections, err := db.SearchByWords(ctx, conn, repoID, question, maxSections)
 	if err != nil {
-		return nil, false, fmt.Errorf("search by words: %w", err)
+		return Result{}, fmt.Errorf("search by words: %w", err)
 	}
-	return sections, false, nil
+	return Result{Sections: sections}, nil
 }
 
 // embed returns the question's vector, or nil if we have to search by words.

@@ -11,3 +11,7 @@ services:
     envVars:
       - key: DATABASE_URL
         sync: false # Render asks for it, so it never gets into this file
+      - key: CLOUDFLARE_ACCOUNT_ID # without these two, visitors get no AI answers
+        sync: false
+      - key: CLOUDFLARE_API_TOKEN
+        sync: false

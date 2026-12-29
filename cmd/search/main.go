@@ -62,19 +62,19 @@ func run(repo, question string) error {
 	if account != "" && token != "" {
 		ai = cloudflare.New(account, token)
 	}
-	sections, byMeaning, err := search.Find(ctx, pool, ai, id, question)
+	found, err := search.Find(ctx, pool, ai, id, question)
 	if err != nil {
 		return err
 	}
-	if byMeaning {
-		fmt.Println("searched by meaning")
+	if found.ByMeaning {
+		fmt.Printf("searched by meaning, best similarity %.2f\n", found.Best)
 	} else {
 		fmt.Println("searched by words")
 	}
-	if len(sections) == 0 {
+	if len(found.Sections) == 0 {
 		fmt.Println("nothing found")
 	}
-	for i, s := range sections {
+	for i, s := range found.Sections {
 		fmt.Printf("%d. %s\n   https://github.com/%s/blob/%s/%s#%s\n", i+1, s.Heading, repo, *commit, s.Path, s.Anchor)
 	}
 	return nil

@@ -40,6 +40,8 @@ type ListedIssue struct {
 	MergedPercent *int     // nil if there were none to look at
 	BotFirst      bool     // most pull requests got a bot's reply before the team's answer
 
+	CanAsk bool // we have its docs, so visitors can ask about them
+
 	Total int // how many issues match, over all pages
 }
 
@@ -88,6 +90,7 @@ func ListIssues(ctx context.Context, pool *pgxpool.Pool, filter Filter) ([]Liste
 		       ARRAY(SELECT name FROM issue_labels WHERE issue_id = listed.id ORDER BY name),
 		       status, reason, created_at, checked_at,
 		       full_name, language, stars, rating, reply_hours, merged_percent, bot_first,
+		       EXISTS (SELECT 1 FROM doc_sections d WHERE d.repo_id = listed.repo_id),
 		       count(*) OVER ()
 		FROM listed
 		ORDER BY array_position(ARRAY['free', 'maybe taken', 'taken'], status),

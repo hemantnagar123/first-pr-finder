@@ -45,7 +45,7 @@ func TestListIssues(t *testing.T) {
 				return nil, nil
 			}
 			w := httptest.NewRecorder()
-			Handler(list, web.Files).ServeHTTP(w, httptest.NewRequest("GET", test.address, nil))
+			Handler(list, nil, web.Files, false).ServeHTTP(w, httptest.NewRequest("GET", test.address, nil))
 			if w.Code != test.status {
 				t.Fatalf("got status %d, want %d", w.Code, test.status)
 			}
@@ -59,7 +59,7 @@ func TestListIssues(t *testing.T) {
 func TestReplies(t *testing.T) {
 	get := func(list Lister) string {
 		w := httptest.NewRecorder()
-		Handler(list, web.Files).ServeHTTP(w, httptest.NewRequest("GET", "/api/issues", nil))
+		Handler(list, nil, web.Files, false).ServeHTTP(w, httptest.NewRequest("GET", "/api/issues", nil))
 		return w.Body.String()
 	}
 
@@ -81,7 +81,7 @@ func TestHasMore(t *testing.T) {
 			return []db.ListedIssue{{Total: total}}, nil
 		}
 		w := httptest.NewRecorder()
-		Handler(list, web.Files).ServeHTTP(w, httptest.NewRequest("GET", "/api/issues", nil))
+		Handler(list, nil, web.Files, false).ServeHTTP(w, httptest.NewRequest("GET", "/api/issues", nil))
 		if !strings.Contains(w.Body.String(), want) {
 			t.Errorf("total %d: want %s in %s", total, want, w.Body)
 		}
@@ -93,7 +93,7 @@ func TestWebsite(t *testing.T) {
 		"/": "text/html", "/support": "text/html", "/style.css": "text/css", "/app.js": "text/javascript", "/favicon.svg": "image/svg+xml",
 	} {
 		w := httptest.NewRecorder()
-		Handler(nil, web.Files).ServeHTTP(w, httptest.NewRequest("GET", address, nil))
+		Handler(nil, nil, web.Files, false).ServeHTTP(w, httptest.NewRequest("GET", address, nil))
 		if w.Code != 200 || !strings.HasPrefix(w.Header().Get("Content-Type"), kind) {
 			t.Errorf("%s: got status %d and type %q", address, w.Code, w.Header().Get("Content-Type"))
 		}

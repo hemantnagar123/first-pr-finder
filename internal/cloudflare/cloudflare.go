@@ -17,6 +17,14 @@ import (
 // Vectors from different models cannot be compared.
 const EmbeddingModel = "@cf/baai/bge-m3"
 
+// AnswerModel writes the answers for visitors. In our test it invented the fewest
+// commands and always admitted it when the docs had no answer.
+const AnswerModel = "@cf/zai-org/glm-4.7-flash"
+
+// maxAnswer stops an answer that gets far too long, in tokens. It is well above
+// what we ask for, because a stop can fall in the middle of a command.
+const maxAnswer = 200
+
 // MaxTexts is how many texts we send to Embed at once.
 const MaxTexts = 20
 
@@ -58,6 +66,33 @@ func (c *Client) Embed(ctx context.Context, texts []string) ([][]float32, error)
 		}
 	}
 	return result.Data, nil
+}
+
+// Answer lets the model answer a question by our rules. It also says whether the
+// answer was cut off because it got too long.
+func (c *Client) Answer(ctx context.Context, rules, question string) (answer string, cut bool, err error) {
+	var result struct {
+		Choices []struct {
+			Message      struct{ Content string }
+			FinishReason string `json:"finish_reason"`
+		}
+	}
+	err = c.run(ctx, AnswerModel, map[string]any{
+		"messages": []map[string]string{
+			{"role": "system", "content": rules},
+			{"role": "user", "content": question},
+		},
+		"max_tokens":           maxAnswer,
+		"temperature":          0,
+		"chat_template_kwargs": map[string]bool{"enable_thinking": false}, // it costs more and takes longer
+	}, &result)
+	if err != nil {
+		return "", false, err
+	}
+	if len(result.Choices) == 0 || result.Choices[0].Message.Content == "" {
+		return "", false, errors.New("got an empty answer")
+	}
+	return result.Choices[0].Message.Content, result.Choices[0].FinishReason == "length", nil
 }
 
 // run asks a model, and reads its answer into result.

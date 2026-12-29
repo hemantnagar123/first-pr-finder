@@ -58,18 +58,28 @@ func HasEmbeddings(ctx context.Context, db DB, repoID int64, model string) (bool
 }
 
 // SearchByMeaning returns the sections whose vectors point the most in the same
-// direction as the question's. A project has few sections, so it compares all.
-func SearchByMeaning(ctx context.Context, db DB, repoID int64, model string, question []float32, limit int) ([]Section, error) {
+// direction as the question's, and how similar the best one is: 1 is the same
+// direction. A project has few sections, so it compares all.
+func SearchByMeaning(ctx context.Context, db DB, repoID int64, model string, question []float32, limit int) (sections []Section, best float64, err error) {
 	rows, err := db.Query(ctx, `
-		SELECT id, path, anchor, heading, text
+		SELECT id, path, anchor, heading, text, 1 - (embedding <=> $3::text::vector)
 		FROM doc_sections
 		WHERE repo_id = $1 AND embedding_model = $2
 		ORDER BY embedding <=> $3::text::vector, id
 		LIMIT $4`, repoID, model, vectorText(question), limit)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	return pgx.CollectRows(rows, pgx.RowToStructByPos[Section])
+	var s Section
+	var similarity float64
+	_, err = pgx.ForEachRow(rows, []any{&s.ID, &s.Path, &s.Anchor, &s.Heading, &s.Text, &similarity}, func() error {
+		if len(sections) == 0 {
+			best = similarity
+		}
+		sections = append(sections, s)
+		return nil
+	})
+	return sections, best, err
 }
 
 // SearchByWords returns the sections that share the most words with the question.

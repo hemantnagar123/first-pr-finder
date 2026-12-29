@@ -48,7 +48,93 @@ function row(issue) {
   return el("li", { className: "issue " + issue.status.split(" ")[0] },
     link("title", issue.url, issue.title),
     el("p", {}, el("span", { className: "status", textContent: LABEL[issue.status] }), `. ${reason}.`),
-    el("p", {}, link("", "https://github.com/" + project.name, project.name), `${language}, ${replyTime(project)}`));
+    el("p", {}, link("", "https://github.com/" + project.name, project.name), `${language}, ${replyTime(project)}`),
+    ...(project.can_ask ? askBox(project) : []));
+}
+
+const NO_ANSWER = {
+  "not found": "I couldn't find this in the docs we read.",
+  "your limit": "You have used your AI answers for today.",
+  "network limit": "Your network has used its AI answers for today.",
+  "site limit": "Today's AI answers are used up.",
+  "unavailable": "The AI can't answer right now.",
+};
+
+// A box to ask about a project's docs. It opens under the issue.
+function askBox(project) {
+  const id = "ask-" + Math.random().toString(36).slice(2);
+  const open = el("button", { type: "button", className: "ask", textContent: "Ask about this project's docs" });
+  const input = el("input", { type: "text", id, maxLength: 300, autocomplete: "off", required: true });
+  const send = el("button", { textContent: "Ask" });
+  const left = el("p", { className: "left" });
+  const answer = el("div", { className: "answer", role: "status" });
+  const form = el("form", { hidden: true },
+    el("label", { htmlFor: id, textContent: `Question about the docs of ${project.name}` }),
+    el("div", { className: "line" }, input, send), left, answer,
+    el("p", { textContent: "An AI writes the answers from the project's docs. It can be wrong, so check the links." }));
+  open.setAttribute("aria-expanded", "false");
+
+  open.addEventListener("click", async () => {
+    form.hidden = !form.hidden;
+    open.setAttribute("aria-expanded", String(!form.hidden));
+    if (form.hidden) return;
+    input.focus();
+    try {
+      const reply = await fetch("/api/answers-left");
+      if (reply.ok) left.textContent = leftText(await reply.json());
+    } catch { /* the number is only extra information */ }
+  });
+
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    const question = input.value.trim();
+    if (!question || send.disabled) return;
+    send.disabled = true;
+    answer.replaceChildren(el("p", { textContent: "Reading the docs…" }));
+    try {
+      const reply = await fetch("/api/questions", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ project: project.name, question }),
+      });
+      if (!reply.ok) throw new Error("status " + reply.status);
+      const result = await reply.json();
+      left.textContent = leftText(result.left);
+      answer.replaceChildren(...showAnswer(result));
+    } catch {
+      answer.replaceChildren(el("p", { textContent: "Could not get an answer. Try again." }));
+    } finally {
+      send.disabled = false;
+    }
+  });
+  return [open, form];
+}
+
+function leftText(left) {
+  const time = new Date(left.resets).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return `You have ${left.you} of ${left.you_of} AI answers left today. The whole site has ${left.site} of ${left.site_of}. Resets at ${time}.`;
+}
+
+function showAnswer(result) {
+  const sources = el("ol", {}, ...result.sources.map(s => el("li", {}, link("", s.url, s.heading))));
+  if (result.status !== "answered") {
+    const closest = result.sources.length ? " These parts are the closest:" : "";
+    return [el("p", { textContent: NO_ANSWER[result.status] + closest }), sources];
+  }
+  const text = el("p", { className: "text" });
+  for (const part of result.answer) {
+    if (part.source) {
+      const source = link("", result.sources[part.source - 1].url, `[${part.source}]`);
+      source.title = result.sources[part.source - 1].heading;
+      text.append(source);
+    } else if (part.code) {
+      text.append(el("code", { textContent: part.text }));
+      if (part.unchecked) text.append(el("span", { className: "unchecked",
+        textContent: " (Not word for word in the docs. Check it before you run it.)" }));
+    } else {
+      text.append(part.text);
+    }
+  }
+  return [text, sources];
 }
 
 function showUpdated(issues) {
