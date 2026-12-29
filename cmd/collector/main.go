@@ -238,8 +238,8 @@ func (c *collector) recheck(ctx context.Context, repoIDs []int64, looked time.Ti
 // compare as equal.
 func now() time.Time { return time.Now().Truncate(time.Microsecond) }
 
-// findPulls looks for open pull requests that promise to solve an issue but
-// that GitHub did not link to it.
+// findPulls looks for pull requests that say they solve an issue but that GitHub
+// did not link to it, or that were merged while the issue stayed open.
 func (c *collector) findPulls(ctx context.Context, repoIDs []int64) error {
 	issues, err := db.UnlinkedIssues(ctx, c.db, repoIDs)
 	if err != nil {

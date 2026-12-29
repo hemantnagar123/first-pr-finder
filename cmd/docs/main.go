@@ -32,9 +32,6 @@ const (
 	maxLetters = 1_400_000
 )
 
-// The languages in the menu of the website.
-var languages = []string{"Go", "Python"}
-
 func main() {
 	log.SetFlags(0)
 	if err := run(context.Background()); err != nil {
@@ -75,7 +72,7 @@ func run(ctx context.Context) error {
 }
 
 func readAll(ctx context.Context, pool *pgxpool.Pool, gh *github.Client) error {
-	repos, err := db.ReposWithDocs(ctx, pool, languages, maxRepos)
+	repos, err := db.ReposWithDocs(ctx, pool, db.Languages, maxRepos)
 	if err != nil {
 		return fmt.Errorf("find projects: %w", err)
 	}

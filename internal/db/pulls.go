@@ -36,22 +36,24 @@ func (i UnlinkedIssue) Ref() github.IssueRef {
 	return github.IssueRef{Repo: i.Repo, Number: i.Number}
 }
 
-// SavePromisedPulls stores, for each issue, the dates of the open pull requests
-// that promise to solve it.
-func SavePromisedPulls(ctx context.Context, db DB, issues []UnlinkedIssue, pulls []github.PullDates) error {
+// SavePromisedPulls stores, for each issue, the dates of the pull requests that
+// say they solve it.
+func SavePromisedPulls(ctx context.Context, db DB, issues []UnlinkedIssue, pulls []github.TextPulls) error {
 	var ids []int64
-	var lastCode, opened []*time.Time
+	var lastCode, opened, merged []*time.Time
 	for i, issue := range issues {
 		ids = append(ids, issue.ID)
-		lastCode = append(lastCode, pulls[i].LastCode)
-		opened = append(opened, pulls[i].Opened)
+		lastCode = append(lastCode, pulls[i].Open.LastCode)
+		opened = append(opened, pulls[i].Open.Opened)
+		merged = append(merged, pulls[i].Merged)
 	}
 	_, err := db.Exec(ctx, `
 		UPDATE issues
-		SET promised_pull_at = answer.last_code, promised_pull_opened = answer.opened
-		FROM unnest($1::bigint[], $2::timestamptz[], $3::timestamptz[]) AS answer (id, last_code, opened)
+		SET promised_pull_at = answer.last_code, promised_pull_opened = answer.opened, merged_pull_at = answer.merged
+		FROM unnest($1::bigint[], $2::timestamptz[], $3::timestamptz[], $4::timestamptz[]) AS answer (id, last_code, opened, merged)
 		WHERE issues.id = answer.id
-		  AND (issues.promised_pull_at, issues.promised_pull_opened) IS DISTINCT FROM (answer.last_code, answer.opened)`,
-		ids, lastCode, opened)
+		  AND (issues.promised_pull_at, issues.promised_pull_opened, issues.merged_pull_at)
+		      IS DISTINCT FROM (answer.last_code, answer.opened, answer.merged)`,
+		ids, lastCode, opened, merged)
 	return err
 }

@@ -23,8 +23,8 @@ const (
 	maxAge       = 36500 // days
 	queryTimeout = 10 * time.Second
 
-	// defaultLanguage is used when a request names no language.
-	defaultLanguage = "Go"
+	// maxLanguages is how many languages a request can name.
+	maxLanguages = 20
 )
 
 // sizes are the same star groups that the collector uses.
@@ -152,17 +152,24 @@ func listIssues(w http.ResponseWriter, r *http.Request, list Lister) {
 }
 
 // parseFilter reads ?q=&lang=&size=&days=&good=&unclaimed=&taken=&page=.
-// All of them may be left out.
+// All of them may be left out, and lang may come several times.
 func parseFilter(query url.Values) (db.Filter, error) {
 	filter := db.Filter{
-		Search:   strings.TrimSpace(query.Get("q")),
-		Language: strings.TrimSpace(query.Get("lang")),
-		Page:     1,
+		Search: strings.TrimSpace(query.Get("q")),
+		Page:   1,
 	}
-	if filter.Language == "" {
-		filter.Language = defaultLanguage
+	for _, language := range query["lang"] {
+		if language = strings.TrimSpace(language); language != "" {
+			filter.Languages = append(filter.Languages, language)
+		}
 	}
-	for _, text := range []string{filter.Search, filter.Language} {
+	if len(filter.Languages) > maxLanguages {
+		return filter, errors.New("lang can come at most 20 times")
+	}
+	if len(filter.Languages) == 0 {
+		filter.Languages = db.Languages
+	}
+	for _, text := range append([]string{filter.Search}, filter.Languages...) {
 		if len([]rune(text)) > maxSearch {
 			return filter, errors.New("q and lang can have at most 100 letters")
 		}

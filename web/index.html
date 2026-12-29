@@ -15,51 +15,57 @@
   <main>
     <h1>Open-source issues nobody has taken yet</h1>
     <form id="filters" role="search">
+      <fieldset class="languages">
+        <legend>Languages you know</legend>
+        <label><input type="checkbox" name="lang" value="Go"><span>Go</span></label>
+        <label><input type="checkbox" name="lang" value="Python"><span>Python</span></label>
+        <label><input type="checkbox" name="lang" value="TypeScript"><span>TypeScript</span></label>
+        <label><input type="checkbox" name="lang" value="JavaScript"><span>JavaScript</span></label>
+        <label><input type="checkbox" name="lang" value="Rust"><span>Rust</span></label>
+        <label><input type="checkbox" name="lang" value="Java"><span>Java</span></label>
+        <label><input type="checkbox" name="lang" value="C++"><span>C++</span></label>
+      </fieldset>
       <div class="field">
         <label for="q">Search issues</label>
         <input type="search" id="q" maxlength="100" autocomplete="off">
       </div>
-      <div class="menus">
-        <div class="field">
-          <label for="lang">Language</label>
-          <select id="lang">
-            <option value="Go">Go</option>
-            <option value="Python">Python</option>
-          </select>
+      <details>
+        <summary id="more-filters">More filters</summary>
+        <div class="menus">
+          <div class="field">
+            <label for="size">Project size</label>
+            <select id="size">
+              <option value="">Any size</option>
+              <option value="small">Under 500 stars</option>
+              <option value="medium">500 to 4,999 stars</option>
+              <option value="large">5,000 stars or more</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="days">Issue opened</label>
+            <select id="days">
+              <option value="">Any time</option>
+              <option value="30">In the last 30 days</option>
+              <option value="90">In the last 3 months</option>
+              <option value="365">In the last year</option>
+            </select>
+          </div>
         </div>
-        <div class="field">
-          <label for="size">Project size</label>
-          <select id="size">
-            <option value="">Any size</option>
-            <option value="small">Under 500 stars</option>
-            <option value="medium">500 to 4,999 stars</option>
-            <option value="large">5,000 stars or more</option>
-          </select>
+        <div class="checks">
+          <div class="check">
+            <input type="checkbox" id="unclaimed">
+            <label for="unclaimed">Never claimed</label>
+          </div>
+          <div class="check">
+            <input type="checkbox" id="good">
+            <label for="good">Good projects only</label>
+          </div>
+          <div class="check">
+            <input type="checkbox" id="taken">
+            <label for="taken">Show taken</label>
+          </div>
         </div>
-        <div class="field">
-          <label for="days">Issue opened</label>
-          <select id="days">
-            <option value="">Any time</option>
-            <option value="30">In the last 30 days</option>
-            <option value="90">In the last 3 months</option>
-            <option value="365">In the last year</option>
-          </select>
-        </div>
-      </div>
-      <div class="checks">
-        <div class="check">
-          <input type="checkbox" id="unclaimed">
-          <label for="unclaimed">Never claimed</label>
-        </div>
-        <div class="check">
-          <input type="checkbox" id="good">
-          <label for="good">Good projects only</label>
-        </div>
-        <div class="check">
-          <input type="checkbox" id="taken">
-          <label for="taken">Show taken</label>
-        </div>
-      </div>
+      </details>
     </form>
     <p class="message" id="message" role="status"></p>
     <ul id="issues"></ul>

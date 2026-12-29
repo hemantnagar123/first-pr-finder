@@ -9,10 +9,14 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+// Languages are the ones that visitors can choose, in the order of the page.
+// Before a new one goes in, check by hand how often its "free" is right.
+var Languages = []string{"Go", "Python", "TypeScript", "JavaScript", "Rust", "Java", "C++"}
+
 // Filter says which issues to list. Empty fields mean no filter.
 type Filter struct {
-	Search     string // every word must be in the title, project name or a label
-	Language   string
+	Search     string   // every word must be in the title, project name or a label
+	Languages  []string // projects in any of these
 	MinStars   int
 	MaxStars   int
 	MaxAgeDays int  // days since the issue was opened
@@ -57,6 +61,10 @@ const (
 // the ones that reply fastest come before slower ones.
 func ListIssues(ctx context.Context, pool *pgxpool.Pool, filter Filter) ([]ListedIssue, error) {
 	words := strings.Fields(strings.ToLower(filter.Search))
+	languages := make([]string, len(filter.Languages)) // never nil, which would be NULL
+	for i, language := range filter.Languages {
+		languages[i] = strings.ToLower(language)
+	}
 	rows, err := pool.Query(ctx, `
 		WITH listed AS (
 			SELECT i.*, s.status, s.reason,
@@ -73,12 +81,13 @@ func ListIssues(ctx context.Context, pool *pgxpool.Pool, filter Filter) ([]Liste
 			JOIN repo_ratings g   ON g.repo_id = i.repo_id
 			WHERE i.state = 'OPEN'
 			  AND (s.status IN ('free', 'maybe taken') OR ($1 AND s.status = 'taken'))
-			  AND ($2 = '' OR lower(r.language) = lower($2))
+			  AND (cardinality($2::text[]) = 0 OR lower(r.language) = ANY($2))
 			  AND (NOT $7 OR g.rating = 'good to newcomers')
 			  AND r.stars >= $8
 			  AND ($9 = 0 OR r.stars <= $9)
 			  AND ($10 = 0 OR i.created_at > now() - make_interval(days => $10))
 			  AND (NOT $11 OR (NOT i.assigned AND NOT i.has_open_pr AND i.promised_pull_at IS NULL
+			                   AND i.merged_pull_at IS NULL
 			                   AND COALESCE(i.given_at, i.unclear_at, i.asked_at) IS NULL))
 			  AND NOT EXISTS (
 			      SELECT 1 FROM unnest($3::text[]) AS word
@@ -99,7 +108,7 @@ func ListIssues(ctx context.Context, pool *pgxpool.Pool, filter Filter) ([]Liste
 		         reply_hours NULLS LAST,
 		         repo_id, nth
 		LIMIT $5 OFFSET $6`,
-		filter.Taken, filter.Language, words,
+		filter.Taken, languages, words,
 		perProject, PageSize, (filter.Page-1)*PageSize,
 		filter.Good, filter.MinStars, filter.MaxStars, filter.MaxAgeDays, filter.Unclaimed)
 	if err != nil {

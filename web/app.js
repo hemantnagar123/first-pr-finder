@@ -3,8 +3,10 @@
 const LABEL = { "free": "Free", "maybe taken": "Maybe taken", "taken": "Taken" };
 
 const search = document.getElementById("q");
-const menus = ["lang", "size", "days"].map(id => document.getElementById(id));
+const languages = [...document.querySelectorAll("[name=lang]")];
+const menus = ["size", "days"].map(id => document.getElementById(id));
 const checks = ["unclaimed", "good", "taken"].map(id => document.getElementById(id));
+const moreFilters = document.getElementById("more-filters");
 const message = document.getElementById("message");
 const list = document.getElementById("issues");
 const more = document.getElementById("more");
@@ -64,8 +66,8 @@ function row(issue) {
   return el("li", { className: "issue " + issue.status.split(" ")[0] },
     link("title", issue.url, issue.title),
     el("p", {}, el("span", { className: "status", textContent: LABEL[issue.status] }), `. ${reason}.`),
-    ...labels(issue),
     el("p", {}, link("", "https://github.com/" + project.name, project.name), `${language}, ${replyTime(project)}.${mergeRate(project)}`),
+    ...labels(issue),
     ...(project.can_ask ? askBox(project) : []));
 }
 
@@ -162,6 +164,34 @@ function showUpdated(issues) {
     hours < 1 ? "Updated less than an hour ago." : `Updated ${plural(hours, "hour")} ago.`;
 }
 
+// The languages that are switched on. None means all of them.
+function chosen() {
+  return languages.filter(box => box.checked).map(box => box.value);
+}
+
+function inLanguages() {
+  const names = chosen();
+  return names.length ? new Intl.ListFormat("en", { type: "disjunction" }).format(names) : "all languages";
+}
+
+// Remembers the languages for the next visit. A browser may forbid that.
+function rememberLanguages() {
+  try { localStorage.setItem("languages", JSON.stringify(chosen())); } catch { /* choose again next time */ }
+}
+
+function recallLanguages() {
+  try {
+    const names = JSON.parse(localStorage.getItem("languages")) ?? [];
+    for (const box of languages) box.checked = names.includes(box.value);
+  } catch { /* start with all of them */ }
+}
+
+// Says how many of the folded filters are on, so that none is forgotten.
+function countFilters() {
+  const on = menus.filter(menu => menu.value).length + checks.filter(check => check.checked).length;
+  moreFilters.textContent = on ? `More filters (${on} on)` : "More filters";
+}
+
 // Loads one page. Page 1 replaces the list, and later pages add to it.
 async function load(wanted) {
   request?.abort();
@@ -172,6 +202,7 @@ async function load(wanted) {
 
   try {
     const query = new URLSearchParams({ q: search.value.trim(), page: wanted });
+    for (const name of chosen()) query.append("lang", name);
     for (const menu of menus) query.set(menu.id, menu.value);
     for (const check of checks) query.set(check.id, check.checked);
     const answer = await fetch("/api/issues?" + query, { signal: mine.signal });
@@ -191,7 +222,7 @@ async function load(wanted) {
     const rows = fresh.map(row);
     list.append(...rows);
 
-    message.textContent = total ? `${plural(total, "issue")}, best first` : "No issues match. Try fewer words or filters.";
+    message.textContent = total ? `${plural(total, "issue")} in ${inLanguages()}, best first` : "No issues match. Try fewer words or filters.";
     more.textContent = "Show more";
     more.hidden = !result.has_more;
     // Keyboard users carry on at the first new issue.
@@ -216,7 +247,8 @@ search.addEventListener("input", () => {
   clearTimeout(typing);
   typing = setTimeout(() => load(1), 250);
 });
-for (const filter of [...menus, ...checks]) filter.addEventListener("change", () => load(1));
+for (const box of languages) box.addEventListener("change", () => { rememberLanguages(); load(1); });
+for (const filter of [...menus, ...checks]) filter.addEventListener("change", () => { countFilters(); load(1); });
 more.addEventListener("click", () => load(page + 1));
 document.getElementById("filters").addEventListener("submit", event => {
   event.preventDefault();
@@ -224,4 +256,6 @@ document.getElementById("filters").addEventListener("submit", event => {
   load(1);
 });
 
+recallLanguages();
+countFilters();
 load(1);

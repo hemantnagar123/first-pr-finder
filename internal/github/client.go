@@ -57,7 +57,8 @@ type IssuePull struct {
 	Title     string
 	Body      string
 	CreatedAt time.Time
-	HeadRef   *struct { // nil if the branch was deleted, so no new code can come
+	MergedAt  *time.Time // nil if it is not merged
+	HeadRef   *struct {  // nil if the branch was deleted, so no new code can come
 		Target struct{ CommittedDate time.Time }
 	}
 }

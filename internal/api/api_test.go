@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"net/http/httptest"
+	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -17,17 +19,18 @@ func TestListIssues(t *testing.T) {
 		status        int
 		want          db.Filter // checked when the status is 200
 	}{
-		{"no filters", "/api/issues", 200, db.Filter{Language: "Go", Page: 1}},
+		{"no filters", "/api/issues", 200, db.Filter{Languages: db.Languages, Page: 1}},
 		{"all filters", "/api/issues?q=+docs+&lang=go&size=medium&days=90&good=true&unclaimed=true&taken=true&page=3", 200,
-			db.Filter{Search: "docs", Language: "go", MinStars: 500, MaxStars: 4999, MaxAgeDays: 90,
+			db.Filter{Search: "docs", Languages: []string{"go"}, MinStars: 500, MaxStars: 4999, MaxAgeDays: 90,
 				Good: true, Unclaimed: true, Taken: true, Page: 3}},
-		{"another language", "/api/issues?lang=python", 200, db.Filter{Language: "python", Page: 1}},
-		{"empty filters", "/api/issues?q=&lang=&size=&days=&good=&unclaimed=&taken=&page=", 200, db.Filter{Language: "Go", Page: 1}},
+		{"several languages", "/api/issues?lang=python&lang=&lang=+C%2B%2B+", 200, db.Filter{Languages: []string{"python", "C++"}, Page: 1}},
+		{"too many languages", "/api/issues?" + strings.Repeat("lang=go&", 21), 400, db.Filter{}},
+		{"empty filters", "/api/issues?q=&lang=&size=&days=&good=&unclaimed=&taken=&page=", 200, db.Filter{Languages: db.Languages, Page: 1}},
 		{"page zero", "/api/issues?page=0", 400, db.Filter{}},
 		{"page too high", "/api/issues?page=1001", 400, db.Filter{}},
 		{"page not a number", "/api/issues?page=two", 400, db.Filter{}},
 		{"taken not a yes or no", "/api/issues?taken=maybe", 400, db.Filter{}},
-		{"large has no upper limit", "/api/issues?size=large", 200, db.Filter{Language: "Go", MinStars: 5000, Page: 1}},
+		{"large has no upper limit", "/api/issues?size=large", 200, db.Filter{Languages: db.Languages, MinStars: 5000, Page: 1}},
 		{"unknown size", "/api/issues?size=huge", 400, db.Filter{}},
 		{"no days", "/api/issues?days=0", 400, db.Filter{}},
 		{"too many days", "/api/issues?days=99999999999", 400, db.Filter{}},
@@ -49,7 +52,7 @@ func TestListIssues(t *testing.T) {
 			if w.Code != test.status {
 				t.Fatalf("got status %d, want %d", w.Code, test.status)
 			}
-			if test.status == 200 && got != test.want {
+			if test.status == 200 && !reflect.DeepEqual(got, test.want) {
 				t.Errorf("got %+v, want %+v", got, test.want)
 			}
 		})
@@ -104,5 +107,21 @@ func TestWebsite(t *testing.T) {
 		if outside != (address == "/support") {
 			t.Errorf("%s: lets in Razorpay's code: %v", address, outside)
 		}
+	}
+}
+
+// A language that only one of the two lists has would show no issues, or never
+// be offered.
+func TestLanguageButtons(t *testing.T) {
+	page, err := web.Files.ReadFile("index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, m := range regexp.MustCompile(`name="lang" value="([^"]+)"`).FindAllSubmatch(page, -1) {
+		got = append(got, string(m[1]))
+	}
+	if !reflect.DeepEqual(got, db.Languages) {
+		t.Errorf("the page offers %q, but the list is %q", got, db.Languages)
 	}
 }
