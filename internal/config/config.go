@@ -10,7 +10,7 @@ import (
 	"github.com/joho/godotenv"
 )
 
-// Load reads .env if there is one. It exists only on the laptop, and values
+// Load reads .env if there is one. It is only for local runs, and values
 // already set outside win over it.
 func Load() error {
 	if err := godotenv.Load(); err != nil && !errors.Is(err, fs.ErrNotExist) {

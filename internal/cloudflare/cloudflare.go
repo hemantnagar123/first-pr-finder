@@ -17,8 +17,8 @@ import (
 // Vectors from different models cannot be compared.
 const EmbeddingModel = "@cf/baai/bge-m3"
 
-// AnswerModel writes the answers for visitors. In our test it invented the fewest
-// commands and always admitted it when the docs had no answer.
+// AnswerModel writes the answers for visitors. Models disappear from Cloudflare,
+// so test a new one before changing this.
 const AnswerModel = "@cf/zai-org/glm-4.7-flash"
 
 // maxAnswer stops an answer that gets far too long, in tokens. It is well above

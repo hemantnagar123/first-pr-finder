@@ -7,7 +7,7 @@ services:
       POSTGRES_PASSWORD: finder
       POSTGRES_DB: first_pr_finder
     ports:
-      # 5433 on the laptop, because another Postgres already uses 5432.
+      # 5433, so that it does not clash with a Postgres that is already installed.
       # 127.0.0.1 keeps it unreachable from other machines.
       - "127.0.0.1:5433:5432"
     volumes:

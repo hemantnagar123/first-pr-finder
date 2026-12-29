@@ -1,6 +1,8 @@
 # First PR Finder
 
-Finds open-source issues that are really free to work on, in projects that reply to newcomers. Work in progress.
+Finds open-source issues that are really free to work on, in projects that reply to newcomers.
+
+**Live:** https://first-pr-finder.onrender.com
 
 - **Collector:** finds every active project with beginner issues, in all languages, and reads the issues and comments through GitHub's GraphQL API. The projects wait in a queue: each run checks the ones that waited longest, and slows down when GitHub's hourly limit is nearly used up. The site shows a language only after its answers were tested.
 - **Project ratings:** measures how quickly a project replies to pull requests from outsiders, and how many it merges.

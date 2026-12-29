@@ -58,7 +58,7 @@ func run() error {
 	} else {
 		log.Print("no AI answers: the Cloudflare settings are missing")
 	}
-	// Render, our host, sets this. It is behind Cloudflare, and the laptop is not.
+	// Render, our host, sets this. It is behind Cloudflare, and a local run is not.
 	onRender := config.Optional("RENDER") == "true"
 
 	server := &http.Server{
@@ -88,8 +88,8 @@ func run() error {
 	return nil
 }
 
-// address uses the port the host gives us. On the laptop, only the laptop
-// itself can connect.
+// address uses the port the host gives us. Without one, only this machine can
+// connect.
 func address() string {
 	if port := config.Optional("PORT"); port != "" {
 		return ":" + port

@@ -1,5 +1,6 @@
 # Secrets
 .env
-
-# Label checks quote other people's comments, so they stay on the laptop
-/labels/
+.env.*
+!.env.example
+*.pem
+*.key

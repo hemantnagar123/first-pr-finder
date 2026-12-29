@@ -206,7 +206,7 @@ func (s *Service) answer(ctx context.Context, docs db.Docs, hash, project, quest
 	return reply, true, nil
 }
 
-// prompt is worded exactly as in our test of the models.
+// prompt puts the numbered sections before the question.
 func prompt(project, question string, sections []db.Section) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Project: %s\n\nSections:\n\n", project)
