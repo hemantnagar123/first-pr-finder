@@ -41,22 +41,33 @@ func (l *limit) wait(now time.Time) time.Duration {
 	return l.resets.Sub(now) + 5*time.Second // our clock may be a little ahead
 }
 
-// send posts a query and returns GitHub's answer. It waits when our hourly limit
-// is nearly used up. It tries again if GitHub is busy or asks us to slow down.
+// send posts a query and returns GitHub's answer.
 func (c *Client) send(ctx context.Context, body []byte) ([]byte, error) {
+	return c.patiently(ctx, &c.limit, http.MethodPost, c.URL, body)
+}
+
+// get reads an address of GitHub's REST API, such as /repos/gin-gonic/gin. We
+// use it only where GraphQL is too slow. It has an hourly limit of its own.
+func (c *Client) get(ctx context.Context, address string) ([]byte, error) {
+	return c.patiently(ctx, &c.restLimit, http.MethodGet, strings.TrimSuffix(c.URL, "/graphql")+address, nil)
+}
+
+// patiently waits when the hourly limit is nearly used up. It tries again if
+// GitHub is busy or asks us to slow down.
+func (c *Client) patiently(ctx context.Context, limit *limit, method, url string, body []byte) ([]byte, error) {
 	for try := 1; ; try++ {
-		if wait := c.limit.wait(time.Now()); wait > 0 {
+		if wait := limit.wait(time.Now()); wait > 0 {
 			fmt.Printf("GitHub's hourly limit is nearly used up, waiting %s\n", wait.Round(time.Second))
 			if err := sleep(ctx, wait); err != nil {
 				return nil, err
 			}
 		}
 
-		status, header, reply, err := c.post(ctx, body)
+		status, header, reply, err := c.request(ctx, method, url, body)
 		if err != nil {
 			return nil, err
 		}
-		c.limit.read(header)
+		limit.read(header)
 
 		pause, again := retry(status, header, reply, try)
 		if !again && status == http.StatusOK {
@@ -71,8 +82,8 @@ func (c *Client) send(ctx context.Context, body []byte) ([]byte, error) {
 	}
 }
 
-func (c *Client) post(ctx context.Context, body []byte) (int, http.Header, []byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.URL, bytes.NewReader(body))
+func (c *Client) request(ctx context.Context, method, url string, body []byte) (int, http.Header, []byte, error) {
+	req, err := http.NewRequestWithContext(ctx, method, url, bytes.NewReader(body))
 	if err != nil {
 		return 0, nil, nil, err
 	}

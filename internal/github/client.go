@@ -93,7 +93,10 @@ type Client struct {
 	URL   string
 	token string
 	http  *http.Client
-	limit limit
+
+	// GitHub counts the two APIs separately.
+	limit     limit // GraphQL
+	restLimit limit
 }
 
 func New(token string) *Client {

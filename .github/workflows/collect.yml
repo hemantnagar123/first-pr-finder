@@ -124,6 +124,14 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           GITHUB_TOKEN: ${{ secrets.COLLECTOR_TOKEN }}
 
+      - name: Read project docs not read this week
+        run: bin/docs
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          GITHUB_TOKEN: ${{ secrets.COLLECTOR_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+
       - name: Show progress and wrong answers on the run's page
         if: always()
         run: bin/report >> "$GITHUB_STEP_SUMMARY"
