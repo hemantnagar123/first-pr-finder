@@ -21,7 +21,8 @@ import (
 )
 
 const (
-	maxRepos    = 200
+	// A project needs about 0.46 MB, and our database is free up to 1 GB.
+	maxRepos    = 400
 	readEvery   = 7 * 24 * time.Hour
 	maxRun      = 15 * time.Minute // see cmd/collector for why
 	maxFailures = 5                // one after another

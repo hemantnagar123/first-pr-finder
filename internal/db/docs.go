@@ -19,19 +19,21 @@ type DocsRepo struct {
 
 // ReposWithDocs returns the projects whose docs we keep: rated good, and with a
 // free issue when we first read them. After that any open issue is enough, so
-// that a project does not come and go with every issue.
+// that a project does not come and go with every issue. New ones with the most
+// free issues go first, because more visitors will see them.
 func ReposWithDocs(ctx context.Context, db DB, languages []string, limit int) ([]DocsRepo, error) {
 	rows, err := db.Query(ctx, `
 		SELECT r.id, r.github_id, r.full_name, r.docs_read_at
 		FROM repos r
 		JOIN repo_ratings g ON g.repo_id = r.id
+		JOIN (SELECT i.repo_id, count(*) FILTER (WHERE s.status = 'free') AS free
+		      FROM issues i
+		      JOIN issue_statuses s ON s.issue_id = i.id
+		      WHERE i.state = 'OPEN'
+		      GROUP BY i.repo_id) AS open ON open.repo_id = r.id
 		WHERE g.rating = 'good to newcomers' AND r.language = ANY($1)
-		  AND EXISTS (SELECT 1
-		              FROM issues i
-		              JOIN issue_statuses s ON s.issue_id = i.id
-		              WHERE i.repo_id = r.id AND i.state = 'OPEN'
-		                AND (r.docs_read_at IS NOT NULL OR s.status = 'free'))
-		ORDER BY r.docs_read_at IS NULL, r.reply_hours, r.id
+		  AND (r.docs_read_at IS NOT NULL OR open.free > 0)
+		ORDER BY r.docs_read_at IS NULL, open.free DESC, r.reply_hours, r.id
 		LIMIT $2`, languages, limit)
 	if err != nil {
 		return nil, err
