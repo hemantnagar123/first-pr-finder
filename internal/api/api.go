@@ -105,12 +105,20 @@ const supportPolicy = "default-src 'self'; " +
 	"frame-src https://razorpay.com https://*.razorpay.com; " +
 	"base-uri 'none'; form-action 'self' https://api.razorpay.com; frame-ancestors 'none'"
 
-// secure lets pages load only our own files, so that even if a stranger's text
-// got into a page as code, the browser would refuse to run it.
+// pagePolicy lets pages load only our own files and Cloudflare's visit counter, so
+// that even if a stranger's text got into a page as code, the browser would refuse
+// to run it.
+const pagePolicy = "default-src 'self'; " +
+	"script-src 'self' https://static.cloudflareinsights.com/beacon.min.js; " +
+	"connect-src 'self' https://cloudflareinsights.com/cdn-cgi/rum; " +
+	"img-src 'self' data:; " +
+	"base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+
+// secure adds the security rules to every answer.
 func secure(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+		h.Set("Content-Security-Policy", pagePolicy)
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
 		next.ServeHTTP(w, r)

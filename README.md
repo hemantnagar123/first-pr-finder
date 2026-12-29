@@ -23,7 +23,7 @@ An issue without an assignee can still be taken: someone asked for it in a comme
 - **Docs search (RAG):** splits the setup, build and test docs of up to 400 projects into sections and finds the right ones by meaning, with `bge-m3` embeddings and pgvector. Word search in Postgres is the built-in backup.
 - **Answers with sources:** `glm-4.7-flash` answers from the 5 best sections only. Every command is compared with the docs word for word, and visitors see which ones to double-check.
 - **Fair use:** rate limits work per browser, per network and for the whole site, and the page shows how many answers are left today. Repeated questions are answered from a cache.
-- **Privacy:** IP addresses are kept only as fingerprints that change every day.
+- **Privacy:** IP addresses are kept only as fingerprints that change every day, and visits are counted without cookies.
 - **Quality checks:** the collector remembers every status it gave and compares it with the claims and pull requests that turn up later. `go run ./cmd/report` shows the result for each language, and a language joins the site after its answers were tested.
 - **Automatic updates:** GitHub Actions refreshes the data about every 6 hours.
 
