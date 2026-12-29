@@ -38,6 +38,9 @@ ul { list-style: none; margin: 0; padding: 0; }
 .issue a.title { font-size: 1.125rem; font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
 .issue a.title:hover { text-decoration: underline; }
 .issue p { margin: .2rem 0 0; color: var(--soft); font-size: .9375rem; overflow-wrap: anywhere; }
+.labels { display: flex; flex-wrap: wrap; gap: .35rem; margin: .4rem 0 .3rem; }
+.labels li { border: 1px solid var(--line); border-radius: 4px; padding: 0 .45rem; font-size: .8125rem;
+  color: var(--ink); overflow-wrap: anywhere; }
 .status { font-weight: 650; }
 .free .status { color: var(--free); }
 .maybe .status { color: var(--maybe); }

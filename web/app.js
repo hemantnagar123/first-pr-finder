@@ -41,6 +41,22 @@ function replyTime(project) {
   return bot + "the team usually answers within " + (hours < 48 ? plural(hours, "hour") : plural(Math.round(hours / 24), "day"));
 }
 
+// With only a few pull requests, a percentage would say more than we know.
+function mergeRate(project) {
+  if (project.rating === "not enough data" || project.merged_percent === null) return "";
+  return ` It merges ${project.merged_percent}% of newcomers' pull requests.`;
+}
+
+// Labels that nearly every issue here has, or that only help the maintainers.
+const DULL_LABEL = /first.?(time|issue|bug|pr)|beginner|newcomer|starter|help.?wanted|grabs|hacktoberfest|contributions?.welcome|triage|priority|\bprio\b|^p\d$|stale|lifecycle|status|backlog|needs|accepted|approved/i;
+
+function labels(issue) {
+  const useful = issue.labels.filter(name =>
+    !DULL_LABEL.test(name) && name.toLowerCase() !== issue.project.language?.toLowerCase()).slice(0, 3);
+  return useful.length ? [el("ul", { className: "labels", ariaLabel: "Labels" },
+    ...useful.map(name => el("li", { textContent: name })))] : [];
+}
+
 function row(issue) {
   const project = issue.project;
   const reason = issue.reason[0].toUpperCase() + issue.reason.slice(1);
@@ -48,7 +64,8 @@ function row(issue) {
   return el("li", { className: "issue " + issue.status.split(" ")[0] },
     link("title", issue.url, issue.title),
     el("p", {}, el("span", { className: "status", textContent: LABEL[issue.status] }), `. ${reason}.`),
-    el("p", {}, link("", "https://github.com/" + project.name, project.name), `${language}, ${replyTime(project)}`),
+    ...labels(issue),
+    el("p", {}, link("", "https://github.com/" + project.name, project.name), `${language}, ${replyTime(project)}.${mergeRate(project)}`),
     ...(project.can_ask ? askBox(project) : []));
 }
 
