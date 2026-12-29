@@ -1,22 +1,42 @@
 # Refreshes the live database at most every 6 hours. Each run carries on where the
-# last one stopped. It can also be started by hand:
-# Actions > Collect issues > Run workflow.
+# last one stopped, and starts the next one, which waits 6 hours. It can also be
+# started by hand: Actions > Collect issues > Run workflow.
 name: Collect issues
 
 on:
   schedule:
-    # GitHub skips many scheduled runs, so it gets a chance every hour. The job
-    # "due" stops the ones that come too early.
+    # Only a backup, for when no run is waiting. GitHub skips many scheduled runs,
+    # so it gets a chance every hour. The job "due" stops the ones that come too early.
     - cron: "23 * * * *" # not on the hour, when GitHub is busiest
   workflow_dispatch:
+    inputs:
+      wait:
+        description: Wait 6 hours first (runs use this to start the next one)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
+  # The waiting is a wait timer of 365 minutes, set in the repository under
+  # Settings > Environments > next-collection. It uses no machine.
+  wait:
+    if: inputs.wait
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    environment:
+      name: next-collection
+      deployment: false # nothing is deployed
+    steps:
+      - run: echo "The wait is over."
+
   # This asks GitHub and not our database, because waking the database every hour
   # would use up its free plan.
   due:
+    needs: wait
+    if: ${{ !cancelled() }} # also when "wait" was skipped
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -28,18 +48,18 @@ jobs:
         id: check
         env:
           GH_TOKEN: ${{ github.token }}
-          EVENT: ${{ github.event_name }}
+          BY_HAND: ${{ github.event_name == 'workflow_dispatch' && !inputs.wait }}
           RUNS: repos/${{ github.repository }}/actions
           THIS_RUN: ${{ github.run_id }}
         run: |
-          if [ "$EVENT" = workflow_dispatch ]; then
+          if [ "$BY_HAND" = true ]; then
             echo "Started by hand."
             echo "now=true" >> "$GITHUB_OUTPUT"
             exit
           fi
 
-          # A run may wait for another one before it collects, so look back further.
-          created=$(date -u -d '10 hours ago' +%Y-%m-%dT%H:%M:%SZ)
+          # A run is created long before it collects if it waits, so look back further.
+          created=$(date -u -d '18 hours ago' +%Y-%m-%dT%H:%M:%SZ)
           limit=$(date -u -d '6 hours ago' +%Y-%m-%dT%H:%M:%SZ)
           ids=$(gh api "$RUNS/workflows/collect.yml/runs?per_page=100&created=%3E%3D$created" \
             --jq ".workflow_runs[] | select(.id != $THIS_RUN) | .id")
@@ -55,13 +75,25 @@ jobs:
 
   collect:
     needs: due
-    if: needs.due.outputs.now == 'true'
+    if: ${{ !cancelled() && needs.due.outputs.now == 'true' }}
     # Two at once would do the same work twice.
     concurrency:
       group: collect
     runs-on: ubuntu-latest
     timeout-minutes: 180 # the programs stop by themselves before that
+    permissions:
+      contents: read
+      actions: write # to start the next run
     steps:
+      # First, so that the next run comes even if this one fails. If two are
+      # waiting, "due" stops the one that comes too early.
+      - name: Start the next run, which waits 6 hours
+        continue-on-error: true # the schedule is the backup
+        run: gh workflow run collect.yml --ref "$GITHUB_REF_NAME" -f wait=true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
