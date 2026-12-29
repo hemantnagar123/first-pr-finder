@@ -19,11 +19,12 @@ type Filter struct {
 	Languages  []string // projects in any of these
 	MinStars   int
 	MaxStars   int
-	MaxAgeDays int  // days since the issue was opened
-	Good       bool // only projects rated good to newcomers
-	Unclaimed  bool // only issues that nobody asked for or works on
-	Taken      bool // also list taken issues, at the end
-	Page       int  // starts at 1
+	MaxAgeDays int    // days since the issue was opened
+	Event      string // only projects that took part in it, GSoC or LFX
+	Good       bool   // only projects rated good to newcomers
+	Unclaimed  bool   // only issues that nobody asked for or works on
+	Taken      bool   // also list taken issues, at the end
+	Page       int    // starts at 1
 }
 
 type ListedIssue struct {
@@ -43,6 +44,9 @@ type ListedIssue struct {
 	ReplyHours    *float64 // nil if the team did not answer most pull requests
 	MergedPercent *int     // nil if there were none to look at
 	BotFirst      bool     // most pull requests got a bot's reply before the team's answer
+
+	GSoCYears []int // when its organisation took part, oldest first
+	LFXYears  []int // when the project itself took part
 
 	CanAsk bool // we have its docs, so visitors can ask about them
 
@@ -89,6 +93,9 @@ func ListIssues(ctx context.Context, pool *pgxpool.Pool, filter Filter) ([]Liste
 			  AND (NOT $11 OR (NOT i.assigned AND NOT i.has_open_pr AND i.promised_pull_at IS NULL
 			                   AND i.merged_pull_at IS NULL
 			                   AND COALESCE(i.given_at, i.unclear_at, i.asked_at) IS NULL))
+			  AND ($12 = '' OR EXISTS (
+			      SELECT 1 FROM event_members e
+			      WHERE e.event = $12 AND e.name IN (lower(r.full_name), lower(split_part(r.full_name, '/', 1)))))
 			  AND NOT EXISTS (
 			      SELECT 1 FROM unnest($3::text[]) AS word
 			      WHERE strpos(lower(i.title || ' ' || r.full_name), word) = 0
@@ -99,6 +106,9 @@ func ListIssues(ctx context.Context, pool *pgxpool.Pool, filter Filter) ([]Liste
 		       ARRAY(SELECT name FROM issue_labels WHERE issue_id = listed.id ORDER BY name),
 		       status, reason, created_at, checked_at,
 		       full_name, language, stars, rating, reply_hours, merged_percent, bot_first,
+		       ARRAY(SELECT DISTINCT year FROM event_members
+		             WHERE event = 'gsoc' AND name IN (lower(full_name), lower(split_part(full_name, '/', 1))) ORDER BY year),
+		       ARRAY(SELECT year FROM event_members WHERE event = 'lfx' AND name = lower(full_name) ORDER BY year),
 		       EXISTS (SELECT 1 FROM doc_sections d WHERE d.repo_id = listed.repo_id),
 		       count(*) OVER ()
 		FROM listed
@@ -110,7 +120,7 @@ func ListIssues(ctx context.Context, pool *pgxpool.Pool, filter Filter) ([]Liste
 		LIMIT $5 OFFSET $6`,
 		filter.Taken, languages, words,
 		perProject, PageSize, (filter.Page-1)*PageSize,
-		filter.Good, filter.MinStars, filter.MaxStars, filter.MaxAgeDays, filter.Unclaimed)
+		filter.Good, filter.MinStars, filter.MaxStars, filter.MaxAgeDays, filter.Unclaimed, filter.Event)
 	if err != nil {
 		return nil, err
 	}

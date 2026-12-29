@@ -4,7 +4,7 @@ const LABEL = { "free": "Free", "maybe taken": "Maybe taken", "taken": "Taken" }
 
 const search = document.getElementById("q");
 const languages = [...document.querySelectorAll("[name=lang]")];
-const menus = ["size", "days"].map(id => document.getElementById(id));
+const menus = ["size", "days", "event"].map(id => document.getElementById(id));
 const checks = ["unclaimed", "good", "taken"].map(id => document.getElementById(id));
 const moreFilters = document.getElementById("more-filters");
 const message = document.getElementById("message");
@@ -52,10 +52,29 @@ function mergeRate(project) {
 // Labels that nearly every issue here has, or that only help the maintainers.
 const DULL_LABEL = /first.?(time|issue|bug|pr)|beginner|newcomer|starter|help.?wanted|grabs|hacktoberfest|contributions?.welcome|triage|priority|\bprio\b|^p\d$|stale|lifecycle|status|backlog|needs|accepted|approved/i;
 
+// Google names only organisations, so not every project of one had a student.
+function eventLabels(project) {
+  return [["GSoC organisation", project.gsoc_years], ["LFX", project.lfx_years]]
+    .filter(([, years]) => years?.length)
+    .map(([name, years]) => `${name} ${yearText(years)}`);
+}
+
+// Turns 2022, 2024, 2025, 2026 into "2022, 2024–2026".
+function yearText(years) {
+  const groups = [];
+  for (const year of years) {
+    const last = groups.at(-1);
+    if (last && year === last.at(-1) + 1) last.push(year); else groups.push([year]);
+  }
+  return groups.map(g => g.length > 2 ? `${g[0]}–${g.at(-1)}` : g.join(", ")).join(", ");
+}
+
 function labels(issue) {
   const useful = issue.labels.filter(name =>
     !DULL_LABEL.test(name) && name.toLowerCase() !== issue.project.language?.toLowerCase()).slice(0, 3);
-  return useful.length ? [el("ul", { className: "labels", ariaLabel: "Labels" },
+  const events = eventLabels(issue.project);
+  return useful.length || events.length ? [el("ul", { className: "labels", ariaLabel: "Labels" },
+    ...events.map(name => el("li", { className: "event", textContent: name })),
     ...useful.map(name => el("li", { textContent: name })))] : [];
 }
 

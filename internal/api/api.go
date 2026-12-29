@@ -57,6 +57,8 @@ type project struct {
 	ReplyHours    *float64 `json:"reply_hours"`
 	MergedPercent *int     `json:"merged_percent"`
 	BotFirst      bool     `json:"bot_first"`
+	GSoCYears     []int    `json:"gsoc_years"` // its organisation took part
+	LFXYears      []int    `json:"lfx_years"`
 	CanAsk        bool     `json:"can_ask"`
 }
 
@@ -144,14 +146,15 @@ func listIssues(w http.ResponseWriter, r *http.Request, list Lister) {
 			CreatedAt: i.CreatedAt, CheckedAt: i.CheckedAt,
 			Project: project{
 				Name: i.Project, Language: i.Language, Stars: i.Stars, Rating: i.Rating,
-				ReplyHours: i.ReplyHours, MergedPercent: i.MergedPercent, BotFirst: i.BotFirst, CanAsk: i.CanAsk,
+				ReplyHours: i.ReplyHours, MergedPercent: i.MergedPercent, BotFirst: i.BotFirst,
+				GSoCYears: i.GSoCYears, LFXYears: i.LFXYears, CanAsk: i.CanAsk,
 			},
 		})
 	}
 	reply(w, http.StatusOK, page)
 }
 
-// parseFilter reads ?q=&lang=&size=&days=&good=&unclaimed=&taken=&page=.
+// parseFilter reads ?q=&lang=&size=&days=&event=&good=&unclaimed=&taken=&page=.
 // All of them may be left out, and lang may come several times.
 func parseFilter(query url.Values) (db.Filter, error) {
 	filter := db.Filter{
@@ -184,6 +187,12 @@ func parseFilter(query url.Values) (db.Filter, error) {
 			return filter, errors.New("size must be small, medium or large")
 		}
 		filter.MinStars, filter.MaxStars = size.min, size.max
+	}
+	switch event := query.Get("event"); event {
+	case "", db.GSoC, db.LFX:
+		filter.Event = event
+	default:
+		return filter, errors.New("event must be gsoc or lfx")
 	}
 	if days := query.Get("days"); days != "" {
 		var err error
