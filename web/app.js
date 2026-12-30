@@ -10,11 +10,13 @@ const moreFilters = document.getElementById("more-filters");
 const message = document.getElementById("message");
 const list = document.getElementById("issues");
 const more = document.getElementById("more");
+const eventMenu = document.getElementById("event");
 
 let page = 1;          // the page shown last
 let total = 0;         // how many issues match
 let shown = new Set(); // their addresses, because the list can move between pages
 let request = null;    // the newest request, so that older answers can be dropped
+let landing = location.pathname !== "/"; // on a page such as /go, with its own heading
 
 // Builds an element. Text always goes in as plain text, so a stranger's issue
 // title can never run as code.
@@ -205,10 +207,45 @@ function recallLanguages() {
   } catch { /* start with all of them */ }
 }
 
+// The heading of a page such as /go is wrong once another language or event is
+// chosen, so from then on this is the main page.
+function leaveLanding() {
+  const same = languages.every(box => box.checked === box.defaultChecked)
+    && eventMenu.value === (eventMenu.querySelector("[selected]")?.value ?? "");
+  if (!landing || same) return;
+  landing = false;
+  history.replaceState(null, "", "/");
+  document.title = document.body.dataset.title;
+  document.querySelector("h1").textContent = document.body.dataset.heading;
+  document.getElementById("note")?.remove();
+  rememberLanguages();
+}
+
 // Says how many of the folded filters are on, so that none is forgotten.
 function countFilters() {
   const on = menus.filter(menu => menu.value).length + checks.filter(check => check.checked).length;
   moreFilters.textContent = on ? `More filters (${on} on)` : "More filters";
+}
+
+// Shows one page of issues.
+function show(result, wanted) {
+  if (wanted === 1) {
+    shown = new Set();
+    total = result.total;
+    list.replaceChildren();
+    showUpdated(result.issues);
+  }
+  page = wanted;
+  const fresh = result.issues.filter(i => !shown.has(i.url));
+  fresh.forEach(i => shown.add(i.url));
+  const rows = fresh.map(row);
+  list.append(...rows);
+
+  message.textContent = total ? `${plural(total, "issue")} in ${inLanguages()}, best first` : "No issues match. Try fewer words or filters.";
+  more.textContent = "Show more";
+  more.hidden = !result.has_more;
+  // Keyboard users carry on at the first new issue.
+  if (wanted > 1) rows[0]?.querySelector("a").focus();
 }
 
 // Loads one page. Page 1 replaces the list, and later pages add to it.
@@ -229,23 +266,7 @@ async function load(wanted) {
     const result = await answer.json();
     if (mine !== request) return;
 
-    if (wanted === 1) {
-      shown = new Set();
-      total = result.total;
-      list.replaceChildren();
-      showUpdated(result.issues);
-    }
-    page = wanted;
-    const fresh = result.issues.filter(i => !shown.has(i.url));
-    fresh.forEach(i => shown.add(i.url));
-    const rows = fresh.map(row);
-    list.append(...rows);
-
-    message.textContent = total ? `${plural(total, "issue")} in ${inLanguages()}, best first` : "No issues match. Try fewer words or filters.";
-    more.textContent = "Show more";
-    more.hidden = !result.has_more;
-    // Keyboard users carry on at the first new issue.
-    if (wanted > 1) rows[0]?.querySelector("a").focus();
+    show(result, wanted);
   } catch (error) {
     if (mine !== request) return; // a newer request took over
     if (wanted === 1) {
@@ -266,8 +287,8 @@ search.addEventListener("input", () => {
   clearTimeout(typing);
   typing = setTimeout(() => load(1), 250);
 });
-for (const box of languages) box.addEventListener("change", () => { rememberLanguages(); load(1); });
-for (const filter of [...menus, ...checks]) filter.addEventListener("change", () => { countFilters(); load(1); });
+for (const box of languages) box.addEventListener("change", () => { rememberLanguages(); leaveLanding(); load(1); });
+for (const filter of [...menus, ...checks]) filter.addEventListener("change", () => { countFilters(); leaveLanding(); load(1); });
 more.addEventListener("click", () => load(page + 1));
 document.getElementById("filters").addEventListener("submit", event => {
   event.preventDefault();
@@ -275,6 +296,8 @@ document.getElementById("filters").addEventListener("submit", event => {
   load(1);
 });
 
-recallLanguages();
+// A page such as /go brings its filters and its first issues along.
+if (landing) document.getElementById("filters").reset(); else recallLanguages();
 countFilters();
-load(1);
+const first = document.getElementById("first");
+if (first) show(JSON.parse(first.textContent), 1); else load(1);

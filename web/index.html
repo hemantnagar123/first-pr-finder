@@ -3,10 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Good first issues that are really free to work on, in projects that reply to newcomers.">
-<title>First PR Finder: good first issues nobody has taken</title>
+<meta name="description" content="{{.Description}}">
+<title>{{.Title}}</title>
+<link rel="canonical" href="{{.Site}}{{.Path}}">
+{{- if eq .Path "/"}}
 <!-- Google Search shows this name and the PNG. It does not support SVG icons. -->
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebSite", "name": "First PR Finder", "url": "https://first-pr-finder.onrender.com/"}</script>
+{{- end}}
 <link rel="icon" href="/favicon.png" type="image/png" sizes="96x96">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/style.css">
@@ -14,21 +17,20 @@
 <!-- Counts visits without cookies. The token is public. -->
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "0be2db113a994607891831d8c5f8ba84"}'></script>
 </head>
-<body>
+<body data-title="{{.Home.Title}}" data-heading="{{.Home.Heading}}">
 <div class="wrap">
   <header><a class="home" href="/">First PR Finder</a></header>
   <main>
-    <h1>Open-source issues nobody has taken yet</h1>
+    <h1>{{.Heading}}</h1>
+    {{- with .Note}}
+    <p class="note" id="note">{{.}}</p>
+    {{- end}}
     <form id="filters" role="search">
       <fieldset class="languages">
         <legend>Languages you know</legend>
-        <label><input type="checkbox" name="lang" value="Go"><span>Go</span></label>
-        <label><input type="checkbox" name="lang" value="Python"><span>Python</span></label>
-        <label><input type="checkbox" name="lang" value="TypeScript"><span>TypeScript</span></label>
-        <label><input type="checkbox" name="lang" value="JavaScript"><span>JavaScript</span></label>
-        <label><input type="checkbox" name="lang" value="Rust"><span>Rust</span></label>
-        <label><input type="checkbox" name="lang" value="Java"><span>Java</span></label>
-        <label><input type="checkbox" name="lang" value="C++"><span>C++</span></label>
+        {{- range .Languages}}
+        <label><input type="checkbox" name="lang" value="{{.Name}}"{{if eq .Name $.Language}} checked{{end}}><span>{{.Name}}</span></label>
+        {{- end}}
       </fieldset>
       <div class="field">
         <label for="q">Search issues</label>
@@ -59,8 +61,8 @@
             <label for="event">Took part in</label>
             <select id="event">
               <option value="">Any project</option>
-              <option value="gsoc">Google Summer of Code (GSoC)</option>
-              <option value="lfx">LFX Mentorship</option>
+              <option value="gsoc"{{if eq .Event "gsoc"}} selected{{end}}>Google Summer of Code (GSoC)</option>
+              <option value="lfx"{{if eq .Event "lfx"}} selected{{end}}>LFX Mentorship</option>
             </select>
           </div>
         </div>
@@ -81,11 +83,23 @@
       </details>
     </form>
     <p class="message" id="message" role="status"></p>
-    <ul id="issues"></ul>
+    <ul id="issues">
+      {{- with .First}}{{range .Issues}}
+      <li class="issue {{if eq .Status "free"}}free{{else if eq .Status "taken"}}taken{{else}}maybe{{end}}">
+        <a class="title" href="{{.URL}}" target="_blank" rel="noopener">{{.Title}}</a>
+        <p><span class="status">{{capital .Status}}</span>. {{capital .Reason}}.</p>
+        <p><a href="https://github.com/{{.Project.Name}}" target="_blank" rel="noopener">{{.Project.Name}}</a>{{with .Project.Language}} ({{.}}){{end}}</p>
+      </li>
+      {{- end}}{{end}}
+    </ul>
     <button type="button" id="more" hidden>Show more</button>
-    <noscript><p>This page needs JavaScript to load the issues.</p></noscript>
+    <noscript><p>This page needs JavaScript for the filters and for more issues.</p></noscript>
+    {{- with .First}}
+    <script type="application/json" id="first">{{.}}</script>
+    {{- end}}
   </main>
   <footer>
+    <p>Good first issues in {{range $i, $l := .Languages}}{{if $i}}, {{end}}<a href="{{$l.Path}}">{{$l.Name}}</a>{{end}}{{range .Events}}, <a href="{{.Path}}">{{.Name}}</a>{{end}}</p>
     <p><span id="updated"></span> Someone may have taken an issue since then, so read its comments before you start.</p>
     <p>Good projects usually answer newcomers within 2 days and merge at least 30% of their pull requests.</p>
     <p><a href="https://github.com/hemantnagar123/first-pr-finder/issues/new" target="_blank" rel="noopener">Report a problem or suggest something</a></p>

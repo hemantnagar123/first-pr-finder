@@ -89,6 +89,7 @@ func Handler(list Lister, asker Asker, website fs.FS, behindCloudflare bool) htt
 		w.Header().Set("Content-Security-Policy", supportPolicy)
 		http.ServeFileFS(w, r, website, "support.html")
 	})
+	addPages(mux, website, list)
 	mux.Handle("GET /", http.FileServerFS(website))
 	// Other websites must not use up a visitor's answers.
 	return secure(http.NewCrossOriginProtection().Handler(mux))
@@ -142,10 +143,14 @@ func listIssues(w http.ResponseWriter, r *http.Request, list Lister) {
 		return
 	}
 
-	page := issuePage{Issues: []issue{}, Page: filter.Page}
+	reply(w, http.StatusOK, toPage(found, filter.Page))
+}
+
+func toPage(found []db.ListedIssue, number int) issuePage {
+	page := issuePage{Issues: []issue{}, Page: number}
 	if len(found) > 0 {
 		page.Total = found[0].Total
-		page.HasMore = page.Total > filter.Page*db.PageSize
+		page.HasMore = page.Total > number*db.PageSize
 	}
 	for _, i := range found {
 		page.Issues = append(page.Issues, issue{
@@ -159,7 +164,7 @@ func listIssues(w http.ResponseWriter, r *http.Request, list Lister) {
 			},
 		})
 	}
-	reply(w, http.StatusOK, page)
+	return page
 }
 
 // parseFilter reads ?q=&lang=&size=&days=&event=&good=&unclaimed=&taken=&page=.

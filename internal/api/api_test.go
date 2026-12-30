@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"html"
 	"net/http/httptest"
 	"reflect"
 	"regexp"
@@ -94,7 +95,7 @@ func TestHasMore(t *testing.T) {
 
 func TestWebsite(t *testing.T) {
 	for address, kind := range map[string]string{
-		"/": "text/html", "/support": "text/html", "/style.css": "text/css", "/app.js": "text/javascript", "/favicon.svg": "image/svg+xml", "/favicon.png": "image/png",
+		"/": "text/html", "/support": "text/html", "/sitemap.xml": "text/xml", "/style.css": "text/css", "/app.js": "text/javascript", "/favicon.svg": "image/svg+xml", "/favicon.png": "image/png",
 	} {
 		w := httptest.NewRecorder()
 		Handler(nil, nil, web.Files, false).ServeHTTP(w, httptest.NewRequest("GET", address, nil))
@@ -111,16 +112,12 @@ func TestWebsite(t *testing.T) {
 	}
 }
 
-// A language that only one of the two lists has would show no issues, or never
-// be offered.
+// Every language must have its button, with exactly the name that the filter uses.
 func TestLanguageButtons(t *testing.T) {
-	page, err := web.Files.ReadFile("index.html")
-	if err != nil {
-		t.Fatal(err)
-	}
+	_, page := open(Handler(nil, nil, web.Files, false), "/")
 	var got []string
-	for _, m := range regexp.MustCompile(`name="lang" value="([^"]+)"`).FindAllSubmatch(page, -1) {
-		got = append(got, string(m[1]))
+	for _, m := range regexp.MustCompile(`name="lang" value="([^"]+)"`).FindAllStringSubmatch(page, -1) {
+		got = append(got, html.UnescapeString(m[1]))
 	}
 	if !reflect.DeepEqual(got, db.Languages) {
 		t.Errorf("the page offers %q, but the list is %q", got, db.Languages)

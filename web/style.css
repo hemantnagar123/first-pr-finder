@@ -17,6 +17,7 @@ a { color: inherit; text-decoration-color: var(--soft); text-underline-offset: .
 .home { font-weight: 600; text-decoration: none; display: inline-block; padding: .5rem 0; }
 h1 { font-size: clamp(1.75rem, 6vw, 2.375rem); line-height: 1.18; letter-spacing: -.02em;
   font-weight: 600; margin: 2.75rem 0 2rem; max-width: 18ch; text-wrap: balance; }
+.note { color: var(--soft); margin: -1.25rem 0 2rem; }
 
 label, legend, summary { font-size: .875rem; color: var(--soft); }
 .languages { border: 0; margin: 0 0 1.5rem; padding: 0; display: flex; flex-wrap: wrap; gap: .5rem; }
