@@ -103,6 +103,7 @@ jobs:
       - run: go build -o bin/ ./cmd/...
 
       - name: Update the database tables
+        id: tables
         run: bin/migrate
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
@@ -118,13 +119,17 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.COLLECTOR_TOKEN }}
           OLLAMA_URL: http://127.0.0.1:11434
 
+      # The next three do not need the steps before them, only the tables. So one
+      # that fails does not stop the others.
       - name: Rate projects not rated this week
+        if: ${{ !cancelled() && steps.tables.outcome == 'success' }}
         run: bin/measure
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           GITHUB_TOKEN: ${{ secrets.COLLECTOR_TOKEN }}
 
       - name: Read project docs not read this week
+        if: ${{ !cancelled() && steps.tables.outcome == 'success' }}
         run: bin/docs
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
@@ -133,7 +138,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
       - name: Read who took part in open-source events
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.tables.outcome == 'success' }}
         run: bin/events
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}

@@ -13,6 +13,9 @@ import (
 // ErrGone means that GitHub no longer shows a project, or that it is empty.
 var ErrGone = errors.New("project not found")
 
+// ErrTooManyFiles means that GitHub cannot list all the files in a docs folder.
+var ErrTooManyFiles = errors.New("too many files for GitHub to list")
+
 // File is a text file in a project.
 type File struct {
 	Path string
@@ -92,7 +95,7 @@ func (c *Client) folder(ctx context.Context, repo string, folder treeEntry) ([]F
 	}
 	if list.Truncated {
 		// Files that are missing here would look as if they were deleted.
-		return nil, errors.New("too many files for GitHub to list")
+		return nil, ErrTooManyFiles
 	}
 
 	var files []File

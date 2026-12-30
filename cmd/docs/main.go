@@ -61,10 +61,8 @@ func run(ctx context.Context) error {
 
 	work, cancel := context.WithTimeout(ctx, maxRun)
 	defer cancel()
-	err = readAll(work, pool, github.New(token))
-	if err == nil {
-		err = embed(work, pool)
-	}
+	// If reading fails, the sections we already have still get their embeddings.
+	err = errors.Join(readAll(work, pool, github.New(token)), embed(work, pool))
 	if errors.Is(work.Err(), context.DeadlineExceeded) {
 		fmt.Println("time is up, the next run carries on from here")
 		return nil
@@ -104,6 +102,11 @@ func readAll(ctx context.Context, pool *pgxpool.Pool, gh *github.Client) error {
 		if err != nil {
 			if ctx.Err() != nil {
 				return err
+			}
+			if errors.Is(err, github.ErrGone) || errors.Is(err, github.ErrTooManyFiles) {
+				// Only this project has a problem, and it will not go away.
+				fmt.Printf("skipped %s: %v\n", repo.FullName, err)
+				continue
 			}
 			if failures++; failures == maxFailures {
 				return fmt.Errorf("%d projects failed one after another: %w", failures, err)

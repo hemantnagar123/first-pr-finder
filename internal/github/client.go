@@ -98,6 +98,8 @@ type Client struct {
 	// GitHub counts the two APIs separately.
 	limit     limit // GraphQL
 	restLimit limit
+
+	firstPause time.Duration // before we try a failed call again
 }
 
 func New(token string) *Client {
@@ -105,6 +107,8 @@ func New(token string) *Client {
 		URL:   apiURL,
 		token: token,
 		http:  &http.Client{Timeout: 30 * time.Second},
+
+		firstPause: 5 * time.Second,
 	}
 }
 
@@ -245,7 +249,7 @@ func (c *Client) do(ctx context.Context, query string, vars map[string]any, data
 
 	var answer struct {
 		Data   json.RawMessage
-		Errors []struct{ Type, Message string }
+		Errors []graphError
 	}
 	reply, err := c.send(ctx, body)
 	if err != nil {

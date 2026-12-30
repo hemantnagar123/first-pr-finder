@@ -3,6 +3,7 @@ package github
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -53,7 +54,7 @@ func (c *Client) get(ctx context.Context, address string) ([]byte, error) {
 }
 
 // patiently waits when the hourly limit is nearly used up. It tries again if
-// GitHub is busy or asks us to slow down.
+// GitHub has a problem, asks us to slow down, or cannot be reached.
 func (c *Client) patiently(ctx context.Context, limit *limit, method, url string, body []byte) ([]byte, error) {
 	for try := 1; ; try++ {
 		if wait := limit.wait(time.Now()); wait > 0 {
@@ -64,18 +65,28 @@ func (c *Client) patiently(ctx context.Context, limit *limit, method, url string
 		}
 
 		status, header, reply, err := c.request(ctx, method, url, body)
+		var pause time.Duration
+		var problem string // empty if trying again would not help
 		if err != nil {
-			return nil, err
+			if ctx.Err() != nil {
+				return nil, err // our time is up
+			}
+			pause, problem = c.pause(try), err.Error()
+		} else {
+			limit.read(header)
+			pause, problem = c.retry(status, header, reply, try)
 		}
-		limit.read(header)
 
-		pause, again := retry(status, header, reply, try)
-		if !again && status == http.StatusOK {
-			return reply, nil
+		if problem == "" || try == maxTries {
+			if err == nil && status != http.StatusOK {
+				err = fmt.Errorf("GitHub answered %d: %.500s", status, reply)
+			}
+			if err != nil {
+				return nil, err
+			}
+			return reply, nil // it may still hold errors, which do looks for
 		}
-		if !again || try == maxTries {
-			return nil, fmt.Errorf("GitHub answered %d: %.500s", status, reply)
-		}
+		fmt.Printf("%.200s, trying again in %s\n", problem, pause.Round(time.Second))
 		if err := sleep(ctx, pause); err != nil {
 			return nil, err
 		}
@@ -103,27 +114,61 @@ func (c *Client) request(ctx context.Context, method, url string, body []byte) (
 	return res.StatusCode, res.Header, reply, nil
 }
 
-// retry says whether to send the query again, and how long to wait first.
-func retry(status int, header http.Header, reply []byte, try int) (pause time.Duration, again bool) {
-	// Another program with the same token used up the limit. The next try waits
-	// until it resets.
-	if status == http.StatusOK {
-		start := string(reply[:min(len(reply), 1000)])
-		return 0, strings.Contains(start, `"RATE_LIMITED"`) || strings.Contains(start, `"RATE_LIMIT"`)
+// pause is how long to wait before the next try: 5, 15 and 45 seconds. GitHub
+// lowers our hourly limit for each query that takes too long, so we do not try
+// often.
+func (c *Client) pause(try int) time.Duration {
+	pause := c.firstPause
+	for range try - 1 {
+		pause *= 3
+	}
+	return pause
+}
+
+// graphError is an error inside an answer. GraphQL reports most of them with
+// status 200.
+type graphError struct{ Type, Message string }
+
+// retry says what went wrong if the same query can work later, and how long to
+// wait before that. Otherwise the problem is empty.
+func (c *Client) retry(status int, header http.Header, reply []byte, try int) (pause time.Duration, problem string) {
+	if status == http.StatusOK && !json.Valid(reply) {
+		return c.pause(try), "GitHub's answer was cut off"
+	}
+	var answer struct{ Errors []graphError }
+	json.Unmarshal(reply, &answer) // without errors, there is nothing to find
+
+	limited := status == http.StatusTooManyRequests ||
+		status == http.StatusForbidden && (header.Get("Retry-After") != "" || mentionsLimit(string(reply)))
+	broken := status >= 500
+	for _, e := range answer.Errors {
+		limited = limited || e.Type == "RATE_LIMITED" || e.Type == "RATE_LIMIT" || mentionsLimit(e.Message)
+		broken = broken || e.Type == "INTERNAL" ||
+			strings.Contains(e.Message, "Something went wrong") ||
+			strings.Contains(e.Message, "couldn't respond to your request in time")
 	}
 
-	switch status {
-	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
-		return time.Duration(try) * 3 * time.Second, true
-	case http.StatusForbidden, http.StatusTooManyRequests:
+	// GitHub's guide asks for these waits.
+	if limited {
 		if seconds, err := strconv.Atoi(header.Get("Retry-After")); err == nil {
-			return time.Duration(seconds) * time.Second, true
+			return time.Duration(seconds) * time.Second, "GitHub asks us to slow down"
 		}
-		if status == http.StatusTooManyRequests || bytes.Contains(bytes.ToLower(reply), []byte("rate limit")) {
-			return time.Minute << (try - 1), true // what GitHub's guide asks for
+		if header.Get("X-RateLimit-Remaining") == "0" {
+			return 0, "GitHub's hourly limit is used up" // the next try waits until it resets
 		}
+		return time.Minute << (try - 1), "GitHub asks us to slow down"
 	}
-	return 0, false
+	if broken {
+		if len(answer.Errors) > 0 {
+			return c.pause(try), "GitHub error " + answer.Errors[0].Type + ": " + answer.Errors[0].Message
+		}
+		return c.pause(try), fmt.Sprintf("GitHub answered %d", status)
+	}
+	return 0, ""
+}
+
+func mentionsLimit(text string) bool {
+	return strings.Contains(strings.ToLower(text), "rate limit")
 }
 
 func sleep(ctx context.Context, d time.Duration) error {

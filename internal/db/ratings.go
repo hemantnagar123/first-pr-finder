@@ -28,6 +28,13 @@ func ReposToMeasure(ctx context.Context, db DB, since time.Time) ([]RepoName, er
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[RepoName])
 }
 
+// SkipStats keeps the old numbers of a project that we could not measure, and
+// saves when they count as measured, which decides when it gets its next turn.
+func SkipStats(ctx context.Context, db DB, repoID int64, measuredAt time.Time) error {
+	_, err := db.Exec(ctx, `UPDATE repos SET measured_at = $2 WHERE id = $1`, repoID, measuredAt)
+	return err
+}
+
 func SaveStats(ctx context.Context, db DB, repoID int64, stats rating.Stats) error {
 	_, err := db.Exec(ctx, `
 		UPDATE repos
