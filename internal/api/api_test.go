@@ -94,7 +94,7 @@ func TestHasMore(t *testing.T) {
 
 func TestWebsite(t *testing.T) {
 	for address, kind := range map[string]string{
-		"/": "text/html", "/support": "text/html", "/style.css": "text/css", "/app.js": "text/javascript", "/favicon.svg": "image/svg+xml",
+		"/": "text/html", "/support": "text/html", "/style.css": "text/css", "/app.js": "text/javascript", "/favicon.svg": "image/svg+xml", "/favicon.png": "image/png",
 	} {
 		w := httptest.NewRecorder()
 		Handler(nil, nil, web.Files, false).ServeHTTP(w, httptest.NewRequest("GET", address, nil))
